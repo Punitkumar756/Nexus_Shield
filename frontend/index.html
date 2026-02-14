@@ -1,0 +1,650 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nexus-Shield | Mule Detection Hub</title>
+    
+    <!-- External Libraries -->
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://unpkg.com/cytoscape@3.26.0/dist/cytoscape.min.js"></script>
+    <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+    
+    <!-- Custom Styles -->
+    <link rel="stylesheet" href="styles/main.css">
+    <link rel="stylesheet" href="styles/dashboard.css">
+    <link rel="stylesheet" href="styles/network.css">
+    <link rel="stylesheet" href="styles/alerts.css">
+    <link rel="stylesheet" href="styles/fraud-detection.css">
+</head>
+<body>
+    <!-- Header Navigation -->
+    <header class="header">
+        <div class="header-container">
+            <div class="logo">
+                <i class="fas fa-shield-alt"></i>
+                <h1>Nexus-Shield</h1>
+                <span class="subtitle">Mule Detection Hub</span>
+            </div>
+            
+            <nav class="main-nav">
+                <ul>
+                    <li><a href="#dashboard" class="nav-link active" data-section="dashboard">
+                        <i class="fas fa-tachometer-alt"></i> Dashboard
+                    </a></li>
+                    <li><a href="#network" class="nav-link" data-section="network">
+                        <i class="fas fa-project-diagram"></i> Network Analysis
+                    </a></li>
+                    <li><a href="#ml-analysis" class="nav-link" data-section="ml-analysis">
+                        <i class="fas fa-brain"></i> ML Analysis
+                    </a></li>
+                    <li><a href="#alerts" class="nav-link" data-section="alerts">
+                        <i class="fas fa-exclamation-triangle"></i> Alerts
+                        <span class="alert-badge" id="alert-count">0</span>
+                    </a></li>
+                    <li><a href="#transactions" class="nav-link" data-section="transactions">
+                        <i class="fas fa-exchange-alt"></i> Transactions
+                    </a></li>
+                </ul>
+            </nav>
+            
+            <div class="header-actions">
+                <div class="search-container">
+                    <input type="text" id="global-search" placeholder="Search accounts, transactions...">
+                    <i class="fas fa-search"></i>
+                </div>
+                
+                <div class="status-indicator">
+                    <span class="status-dot" id="connection-status"></span>
+                    <span id="connection-text">Connected</span>
+                </div>
+                
+                <button class="refresh-btn" id="refresh-data">
+                    <i class="fas fa-sync-alt"></i>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content Area -->
+    <main class="main-content">
+        <!-- Dashboard Section -->
+        <section id="dashboard-section" class="content-section active">
+            <div class="section-header">
+                <h2><i class="fas fa-tachometer-alt"></i> Real-time Dashboard</h2>
+                <div class="header-actions">
+                    <select id="dashboard-timeframe">
+                        <option value="1h">Last Hour</option>
+                        <option value="24h" selected>Last 24 Hours</option>
+                        <option value="7d">Last 7 Days</option>
+                        <option value="30d">Last 30 Days</option>
+                    </select>
+                    <button class="btn btn-primary" id="auto-refresh-toggle">
+                        <i class="fas fa-play"></i> Auto-refresh
+                    </button>
+                </div>
+            </div>
+
+            <!-- Key Metrics Cards -->
+            <div class="metrics-grid">
+                <div class="metric-card high-risk">
+                    <div class="metric-icon">
+                        <i class="fas fa-exclamation-triangle"></i>
+                    </div>
+                    <div class="metric-content">
+                        <h3 id="high-risk-accounts">0</h3>
+                        <p>High-Risk Accounts</p>
+                        <span class="metric-trend" id="risk-trend">
+                            <i class="fas fa-arrow-up"></i> +5.2%
+                        </span>
+                    </div>
+                </div>
+
+                <div class="metric-card suspicious-transactions">
+                    <div class="metric-icon">
+                        <i class="fas fa-flag"></i>
+                    </div>
+                    <div class="metric-content">
+                        <h3 id="suspicious-transactions">0</h3>
+                        <p>Suspicious Transactions</p>
+                        <span class="metric-trend" id="transactions-trend">
+                            <i class="fas fa-arrow-down"></i> -2.1%
+                        </span>
+                    </div>
+                </div>
+
+                <div class="metric-card mule-networks">
+                    <div class="metric-icon">
+                        <i class="fas fa-network-wired"></i>
+                    </div>
+                    <div class="metric-content">
+                        <h3 id="detected-networks">0</h3>
+                        <p>Detected Mule Networks</p>
+                        <span class="metric-trend" id="networks-trend">
+                            <i class="fas fa-arrow-up"></i> +1
+                        </span>
+                    </div>
+                </div>
+
+                <div class="metric-card total-volume">
+                    <div class="metric-icon">
+                        <i class="fas fa-dollar-sign"></i>
+                    </div>
+                    <div class="metric-content">
+                        <h3 id="total-volume">$0</h3>
+                        <p>Transaction Volume</p>
+                        <span class="metric-trend" id="volume-trend">
+                            <i class="fas fa-arrow-up"></i> +12.5%
+                        </span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Charts Grid -->
+            <div class="charts-container">
+                <div class="chart-panel">
+                    <h3><i class="fas fa-chart-line"></i> Transaction Volume Trend</h3>
+                    <canvas id="volume-chart"></canvas>
+                </div>
+
+                <div class="chart-panel">
+                    <h3><i class="fas fa-chart-pie"></i> Risk Score Distribution</h3>
+                    <canvas id="risk-distribution-chart"></canvas>
+                </div>
+
+                <div class="chart-panel">
+                    <h3><i class="fas fa-chart-area"></i> Mule Detection Trends</h3>
+                    <canvas id="mule-trends-chart"></canvas>
+                </div>
+
+                <div class="chart-panel">
+                    <h3><i class="fas fa-thermometer-half"></i> System Health</h3>
+                    <div class="health-indicators">
+                        <div class="health-item">
+                            <span>LSTM Model</span>
+                            <div class="health-status active" id="lstm-status">
+                                <i class="fas fa-check-circle"></i> Active
+                            </div>
+                        </div>
+                        <div class="health-item">
+                            <span>Graph Analytics</span>
+                            <div class="health-status active" id="graph-status">
+                                <i class="fas fa-check-circle"></i> Active
+                            </div>
+                        </div>
+                        <div class="health-item">
+                            <span>Real-time Processing</span>
+                            <div class="health-status active" id="realtime-status">
+                                <i class="fas fa-check-circle"></i> Active
+                            </div>
+                        </div>
+                        <div class="health-item">
+                            <span>Database</span>
+                            <div class="health-status active" id="db-status">
+                                <i class="fas fa-check-circle"></i> Connected
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Recent Alerts Panel -->
+            <div class="recent-alerts-panel">
+                <h3><i class="fas fa-bell"></i> Recent Critical Alerts</h3>
+                <div class="alerts-list" id="recent-alerts-list">
+                    <!-- Alerts will be dynamically loaded here -->
+                </div>
+                <a href="#alerts" class="view-all-link">View All Alerts →</a>
+            </div>
+        </section>
+
+        <!-- Network Analysis Section -->
+        <section id="network-section" class="content-section">
+            <div class="section-header">
+                <h2><i class="fas fa-project-diagram"></i> Network Analysis</h2>
+                <div class="header-actions">
+                    <button class="btn btn-primary" id="rebuild-network">
+                        <i class="fas fa-sync"></i> Rebuild Network
+                    </button>
+                    <button class="btn btn-secondary" id="detect-mules">
+                        <i class="fas fa-search"></i> Detect Mules
+                    </button>
+                    <button class="btn btn-info" id="export-network">
+                        <i class="fas fa-download"></i> Export
+                    </button>
+                </div>
+            </div>
+
+            <!-- Network Controls -->
+            <div class="network-controls">
+                <div class="control-group">
+                    <label>Center Account:</label>
+                    <input type="text" id="center-account" placeholder="Enter account number">
+                    <button class="btn btn-small" id="focus-account">Focus</button>
+                </div>
+                
+                <div class="control-group">
+                    <label>Max Nodes:</label>
+                    <input type="range" id="max-nodes" min="10" max="200" value="50">
+                    <span id="max-nodes-value">50</span>
+                </div>
+                
+                <div class="control-group">
+                    <label>Layout:</label>
+                    <select id="network-layout">
+                        <option value="force-directed">Force Directed</option>
+                        <option value="circular">Circular</option>
+                        <option value="hierarchical">Hierarchical</option>
+                        <option value="grid">Grid</option>
+                    </select>
+                </div>
+
+                <div class="control-group">
+                    <label>Filter:</label>
+                    <select id="node-filter">
+                        <option value="all">All Accounts</option>
+                        <option value="high-risk">High Risk Only</option>
+                        <option value="mule-candidates">Mule Candidates</option>
+                        <option value="flagged">Flagged Accounts</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Network Visualization -->
+            <div class="network-container">
+                <div class="network-panel">
+                    <div id="network-visualization"></div>
+                    
+                    <!-- Network Legend -->
+                    <div class="network-legend">
+                        <h4>Legend</h4>
+                        <div class="legend-item">
+                            <div class="legend-color low-risk"></div>
+                            <span>Low Risk (0.0-0.3)</span>
+                        </div>
+                        <div class="legend-item">
+                            <div class="legend-color medium-risk"></div>
+                            <span>Medium Risk (0.3-0.7)</span>
+                        </div>
+                        <div class="legend-item">
+                            <div class="legend-color high-risk"></div>
+                            <span>High Risk (0.7-1.0)</span>
+                        </div>
+                        <div class="legend-item">
+                            <div class="legend-color mule-candidate"></div>
+                            <span>Mule Candidate</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Network Details Panel -->
+                <div class="network-details-panel">
+                    <h3>Network Statistics</h3>
+                    <div class="network-stats" id="network-stats">
+                        <div class="stat-item">
+                            <label>Total Nodes:</label>
+                            <span id="total-nodes">0</span>
+                        </div>
+                        <div class="stat-item">
+                            <label>Total Edges:</label>
+                            <span id="total-edges">0</span>
+                        </div>
+                        <div class="stat-item">
+                            <label>Average Degree:</label>
+                            <span id="avg-degree">0</span>
+                        </div>
+                        <div class="stat-item">
+                            <label>Network Density:</label>
+                            <span id="network-density">0</span>
+                        </div>
+                        <div class="stat-item">
+                            <label>Connected Components:</label>
+                            <span id="connected-components">0</span>
+                        </div>
+                    </div>
+
+                    <h3>Selected Node Details</h3>
+                    <div class="node-details" id="selected-node-details">
+                        <p>Click on a node to view details</p>
+                    </div>
+
+                    <h3>Detected Mule Networks</h3>
+                    <div class="mule-networks-list" id="mule-networks-list">
+                        <!-- Mule networks will be populated here -->
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ML Analysis Section -->
+        <section id="ml-analysis-section" class="content-section">
+            <div class="section-header">
+                <h2><i class="fas fa-brain"></i> Fraud Detection AI</h2>
+                <div class="header-actions">
+                    <button class="btn btn-primary" id="load-model">
+                        <i class="fas fa-play"></i> Load Model
+                    </button>
+                    <button class="btn btn-secondary" id="check-model-status">
+                        <i class="fas fa-info-circle"></i> Model Status
+                    </button>
+                </div>
+            </div>
+
+            <!-- Model Status Panel -->
+            <div class="model-status-panel">
+                <h3>Model Status</h3>
+                <div class="model-info" id="model-info">
+                    <div class="model-item">
+                        <label>Status:</label>
+                        <span class="status-badge inactive" id="model-status">Not Loaded</span>
+                    </div>
+                    <div class="model-item">
+                        <label>Model Type:</label>
+                        <span id="model-type">N/A</span>
+                    </div>
+                    <div class="model-item">
+                        <label>Accuracy:</label>
+                        <span id="model-accuracy">N/A</span>
+                    </div>
+                    <div class="model-item">
+                        <label>F1-Score:</label>
+                        <span id="model-f1">N/A</span>
+                    </div>
+                    <div class="model-item">
+                        <label>AUC:</label>
+                        <span id="model-auc">N/A</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Single Transaction Analysis Panel -->
+            <div class="transaction-analysis-panel">
+                <h3><i class="fas fa-search"></i> Single Transaction Analysis</h3>
+                <div class="analysis-form">
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="account-id">Account ID:</label>
+                            <input type="text" id="account-id" placeholder="e.g., C1231006815" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="to-account-id">To Account ID:</label>
+                            <input type="text" id="to-account-id" placeholder="e.g., M1979787155">
+                        </div>
+                    </div>
+                    
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="transaction-amount">Amount:</label>
+                            <input type="number" id="transaction-amount" placeholder="e.g., 9839.64" step="0.01" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="transaction-type">Transaction Type:</label>
+                            <select id="transaction-type" required>
+                                <option value="">Select type</option>
+                                <option value="PAYMENT">PAYMENT</option>
+                                <option value="TRANSFER">TRANSFER</option>
+                                <option value="CASH_OUT">CASH_OUT</option>
+                                <option value="DEBIT">DEBIT</option>
+                                <option value="CASH_IN">CASH_IN</option>
+                            </select>
+                        </div>
+                    </div>
+                    
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="transaction-datetime">Date & Time:</label>
+                            <input type="datetime-local" id="transaction-datetime">
+                        </div>
+                        <div class="form-group">
+                            <label for="from-account-id">From Account ID:</label>
+                            <input type="text" id="from-account-id" placeholder="Optional">
+                        </div>
+                    </div>
+                    
+                    <button class="btn btn-primary btn-analyze" id="analyze-transaction">
+                        <i class="fas fa-search"></i> Analyze Transaction
+                    </button>
+                </div>
+
+                <div class="analysis-results" id="single-analysis-results">
+                    <!-- Single transaction analysis results will be displayed here -->
+                </div>
+            </div>
+
+            <!-- Batch Analysis Panel -->
+            <div class="batch-analysis-panel">
+                <h3><i class="fas fa-upload"></i> Batch Transaction Analysis</h3>
+                
+                <div class="batch-upload-section">
+                    <div class="upload-area" id="upload-area">
+                        <i class="fas fa-cloud-upload-alt"></i>
+                        <h4>Upload CSV File</h4>
+                        <p>Drag and drop your CSV file here, or click to browse</p>
+                        <input type="file" id="csv-file-input" accept=".csv" style="display: none;">
+                        <button class="btn btn-secondary" id="browse-csv">
+                            <i class="fas fa-folder-open"></i> Browse Files
+                        </button>
+                    </div>
+                    
+                    <div class="csv-requirements">
+                        <h4>Required CSV Columns:</h4>
+                        <ul>
+                            <li><strong>account_id</strong> - Account identifier</li>
+                            <li><strong>amount</strong> - Transaction amount</li>
+                            <li><strong>transaction_type</strong> - Type of transaction</li>
+                            <li><strong>to_account_id</strong> - Destination account (optional)</li>
+                            <li><strong>timestamp</strong> - Transaction timestamp (optional)</li>
+                        </ul>
+                    </div>
+                    
+                    <button class="btn btn-primary" id="analyze-batch" disabled>
+                        <i class="fas fa-calculator"></i> Analyze Batch
+                    </button>
+                </div>
+
+                <div class="batch-progress" id="batch-progress" style="display: none;">
+                    <div class="progress-bar">
+                        <div class="progress-fill" id="progress-fill"></div>
+                    </div>
+                    <p id="progress-text">Processing transactions...</p>
+                </div>
+
+                <div class="batch-results" id="batch-analysis-results">
+                    <!-- Batch analysis results will be displayed here -->
+                </div>
+            </div>
+
+            <!-- Feature Importance Panel -->
+            <div class="feature-importance-panel">
+                <h3><i class="fas fa-chart-bar"></i> Model Feature Importance</h3>
+                <button class="btn btn-secondary" id="get-feature-importance">
+                    <i class="fas fa-refresh"></i> Get Feature Importance
+                </button>
+                <div class="feature-chart-container">
+                    <canvas id="feature-importance-chart"></canvas>
+                </div>
+            </div>
+                        <canvas id="roc-curve-chart"></canvas>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Alerts Section -->
+        <section id="alerts-section" class="content-section">
+            <div class="section-header">
+                <h2><i class="fas fa-exclamation-triangle"></i> Security Alerts</h2>
+                <div class="header-actions">
+                    <select id="alerts-filter">
+                        <option value="all">All Alerts</option>
+                        <option value="critical">Critical</option>
+                        <option value="high">High</option>
+                        <option value="medium">Medium</option>
+                        <option value="low">Low</option>
+                    </select>
+                    <select id="alerts-status">
+                        <option value="open">Open</option>
+                        <option value="investigating">Investigating</option>
+                        <option value="resolved">Resolved</option>
+                        <option value="all">All Status</option>
+                    </select>
+                    <button class="btn btn-primary" id="export-alerts">
+                        <i class="fas fa-download"></i> Export
+                    </button>
+                </div>
+            </div>
+
+            <!-- Alerts Statistics -->
+            <div class="alerts-stats">
+                <div class="stat-card critical">
+                    <h3 id="critical-alerts">0</h3>
+                    <p>Critical</p>
+                </div>
+                <div class="stat-card high">
+                    <h3 id="high-alerts">0</h3>
+                    <p>High</p>
+                </div>
+                <div class="stat-card medium">
+                    <h3 id="medium-alerts">0</h3>
+                    <p>Medium</p>
+                </div>
+                <div class="stat-card low">
+                    <h3 id="low-alerts">0</h3>
+                    <p>Low</p>
+                </div>
+            </div>
+
+            <!-- Alerts Table -->
+            <div class="alerts-table-container">
+                <table class="alerts-table" id="alerts-table">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Type</th>
+                            <th>Severity</th>
+                            <th>Account</th>
+                            <th>Description</th>
+                            <th>Risk Score</th>
+                            <th>Status</th>
+                            <th>Created</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="alerts-table-body">
+                        <!-- Alerts will be populated here -->
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Pagination -->
+            <div class="pagination" id="alerts-pagination">
+                <!-- Pagination will be populated here -->
+            </div>
+        </section>
+
+        <!-- Transactions Section -->
+        <section id="transactions-section" class="content-section">
+            <div class="section-header">
+                <h2><i class="fas fa-exchange-alt"></i> Transaction Monitor</h2>
+                <div class="header-actions">
+                    <input type="text" id="transaction-search" placeholder="Search transactions...">
+                    <select id="transaction-type-filter">
+                        <option value="all">All Types</option>
+                        <option value="TRANSFER">Transfer</option>
+                        <option value="DEPOSIT">Deposit</option>
+                        <option value="WITHDRAWAL">Withdrawal</option>
+                    </select>
+                    <button class="btn btn-primary" id="real-time-toggle">
+                        <i class="fas fa-play"></i> Real-time
+                    </button>
+                </div>
+            </div>
+
+            <!-- Transaction Filters -->
+            <div class="transaction-filters">
+                <div class="filter-group">
+                    <label>Amount Range:</label>
+                    <input type="number" id="amount-min" placeholder="Min">
+                    <input type="number" id="amount-max" placeholder="Max">
+                </div>
+                <div class="filter-group">
+                    <label>Risk Score:</label>
+                    <input type="range" id="risk-filter" min="0" max="1" step="0.1" value="0">
+                    <span id="risk-filter-value">0.0+</span>
+                </div>
+                <div class="filter-group">
+                    <label>Date Range:</label>
+                    <input type="date" id="date-from">
+                    <input type="date" id="date-to">
+                </div>
+                <button class="btn btn-secondary" id="apply-filters">Apply Filters</button>
+                <button class="btn btn-outline" id="clear-filters">Clear</button>
+            </div>
+
+            <!-- Transactions Table -->
+            <div class="transactions-table-container">
+                <table class="transactions-table" id="transactions-table">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>From Account</th>
+                            <th>To Account</th>
+                            <th>Amount</th>
+                            <th>Type</th>
+                            <th>Risk Score</th>
+                            <th>Timestamp</th>
+                            <th>Status</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="transactions-table-body">
+                        <!-- Transactions will be populated here -->
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Transaction Details Modal -->
+            <div id="transaction-modal" class="modal">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h3>Transaction Details</h3>
+                        <span class="close">&times;</span>
+                    </div>
+                    <div class="modal-body" id="transaction-details">
+                        <!-- Transaction details will be loaded here -->
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- WebSocket Connection Status -->
+    <div id="connection-status-toast" class="toast">
+        <i class="fas fa-wifi"></i>
+        <span>WebSocket connected</span>
+    </div>
+
+    <!-- Loading Overlay -->
+    <div id="loading-overlay" class="loading-overlay">
+        <div class="loading-spinner">
+            <i class="fas fa-spinner fa-spin"></i>
+            <p>Processing...</p>
+        </div>
+    </div>
+
+    <!-- JavaScript Files -->
+    <script src="js/config.js"></script>
+    <script src="js/api.js"></script>
+    <script src="js/websocket.js"></script>
+    <script src="js/dashboard.js"></script>
+    <script src="js/network.js"></script>
+    <script src="js/ml-analysis.js"></script>
+    <script src="js/fraud-detection.js"></script>
+    <script src="js/alerts.js"></script>
+    <script src="js/transactions.js"></script>
+    <script src="js/utils.js"></script>
+    <script src="js/main.js"></script>
+</body>
+</html>

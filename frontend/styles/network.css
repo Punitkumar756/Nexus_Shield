@@ -1,0 +1,460 @@
+/* Network Visualization Styles */
+
+/* Network Controls */
+.network-controls {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: var(--spacing-md);
+    background: var(--bg-secondary);
+    padding: var(--spacing-lg);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-md);
+    margin-bottom: var(--spacing-lg);
+    border: 1px solid var(--border-light);
+}
+
+.control-group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-xs);
+}
+
+.control-group label {
+    font-weight: 500;
+    color: var(--text-primary);
+    font-size: var(--font-size-sm);
+    margin: 0;
+}
+
+.control-group input,
+.control-group select {
+    width: 100%;
+}
+
+.control-group input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 6px;
+    background: var(--border-light);
+    border-radius: 3px;
+    outline: none;
+}
+
+.control-group input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 20px;
+    height: 20px;
+    background: var(--primary-color);
+    border-radius: 50%;
+    cursor: pointer;
+}
+
+.control-group input[type="range"]::-moz-range-thumb {
+    width: 20px;
+    height: 20px;
+    background: var(--primary-color);
+    border-radius: 50%;
+    cursor: pointer;
+    border: none;
+}
+
+/* Network Container */
+.network-container {
+    display: grid;
+    grid-template-columns: 1fr 300px;
+    gap: var(--spacing-lg);
+    min-height: 600px;
+}
+
+.network-panel {
+    background: var(--bg-secondary);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-md);
+    border: 1px solid var(--border-light);
+    position: relative;
+    overflow: hidden;
+}
+
+#network-visualization {
+    width: 100%;
+    height: 100%;
+    min-height: 600px;
+    background: linear-gradient(135deg, #f8fafc 0%, #e2e8f0 100%);
+    position: relative;
+}
+
+/* Cytoscape styling will be handled in JavaScript */
+.cy-node {
+    transition: all 0.3s ease;
+}
+
+.cy-node:hover {
+    transform: scale(1.2);
+}
+
+.cy-edge {
+    transition: all 0.3s ease;
+}
+
+/* Network Legend */
+.network-legend {
+    position: absolute;
+    top: var(--spacing-md);
+    left: var(--spacing-md);
+    background: rgba(255, 255, 255, 0.95);
+    backdrop-filter: blur(10px);
+    padding: var(--spacing-md);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-md);
+    border: 1px solid var(--border-light);
+    z-index: 100;
+}
+
+.network-legend h4 {
+    margin: 0 0 var(--spacing-sm) 0;
+    font-size: var(--font-size-sm);
+    font-weight: 600;
+    color: var(--text-primary);
+    border-bottom: 1px solid var(--border-light);
+    padding-bottom: var(--spacing-xs);
+}
+
+.legend-item {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-sm);
+    margin-bottom: var(--spacing-xs);
+    font-size: var(--font-size-xs);
+}
+
+.legend-color {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.8);
+}
+
+.legend-color.low-risk {
+    background: var(--success-color);
+}
+
+.legend-color.medium-risk {
+    background: var(--warning-color);
+}
+
+.legend-color.high-risk {
+    background: var(--error-color);
+}
+
+.legend-color.mule-candidate {
+    background: var(--critical-color);
+    animation: pulse-mule 2s infinite;
+}
+
+@keyframes pulse-mule {
+    0% {
+        box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.7);
+    }
+    70% {
+        box-shadow: 0 0 0 8px rgba(220, 38, 38, 0);
+    }
+    100% {
+        box-shadow: 0 0 0 0 rgba(220, 38, 38, 0);
+    }
+}
+
+/* Network Details Panel */
+.network-details-panel {
+    background: var(--bg-secondary);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-md);
+    border: 1px solid var(--border-light);
+    padding: var(--spacing-lg);
+    overflow-y: auto;
+    max-height: 600px;
+}
+
+.network-details-panel h3 {
+    margin: 0 0 var(--spacing-md) 0;
+    font-size: var(--font-size-lg);
+    font-weight: 600;
+    color: var(--text-primary);
+    border-bottom: 1px solid var(--border-light);
+    padding-bottom: var(--spacing-sm);
+}
+
+/* Network Statistics */
+.network-stats {
+    margin-bottom: var(--spacing-lg);
+}
+
+.stat-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: var(--spacing-sm) 0;
+    border-bottom: 1px solid var(--border-light);
+}
+
+.stat-item:last-child {
+    border-bottom: none;
+}
+
+.stat-item label {
+    font-weight: 500;
+    color: var(--text-primary);
+    margin: 0;
+}
+
+.stat-item span {
+    font-weight: 600;
+    color: var(--primary-color);
+}
+
+/* Node Details */
+.node-details {
+    background: var(--bg-tertiary);
+    padding: var(--spacing-md);
+    border-radius: var(--radius-md);
+    margin-bottom: var(--spacing-lg);
+    border: 1px solid var(--border-light);
+}
+
+.node-details p {
+    color: var(--text-secondary);
+    font-style: italic;
+    margin: 0;
+}
+
+.node-info {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-sm);
+}
+
+.node-info-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: var(--spacing-xs) 0;
+    border-bottom: 1px solid var(--border-light);
+}
+
+.node-info-item:last-child {
+    border-bottom: none;
+}
+
+.node-info-label {
+    font-weight: 500;
+    color: var(--text-secondary);
+    font-size: var(--font-size-xs);
+}
+
+.node-info-value {
+    font-weight: 600;
+    color: var(--text-primary);
+    font-size: var(--font-size-sm);
+}
+
+.risk-score {
+    padding: 2px 8px;
+    border-radius: var(--radius-sm);
+    font-weight: 600;
+    font-size: var(--font-size-xs);
+}
+
+.risk-score.low {
+    background: rgba(16, 185, 129, 0.1);
+    color: var(--success-color);
+}
+
+.risk-score.medium {
+    background: rgba(245, 158, 11, 0.1);
+    color: var(--warning-color);
+}
+
+.risk-score.high {
+    background: rgba(239, 68, 68, 0.1);
+    color: var(--error-color);
+}
+
+.risk-score.critical {
+    background: rgba(220, 38, 38, 0.1);
+    color: var(--critical-color);
+}
+
+/* Mule Networks List */
+.mule-networks-list {
+    max-height: 300px;
+    overflow-y: auto;
+}
+
+.mule-network-item {
+    background: var(--bg-tertiary);
+    padding: var(--spacing-md);
+    border-radius: var(--radius-md);
+    margin-bottom: var(--spacing-sm);
+    border: 1px solid var(--border-light);
+    cursor: pointer;
+    transition: var(--transition-fast);
+}
+
+.mule-network-item:hover {
+    background: var(--bg-primary);
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-md);
+}
+
+.mule-network-item.high-risk {
+    border-left: 4px solid var(--error-color);
+}
+
+.mule-network-item.critical-risk {
+    border-left: 4px solid var(--critical-color);
+}
+
+.network-item-header {
+    display: flex;
+    justify-content: between;
+    align-items: center;
+    margin-bottom: var(--spacing-sm);
+}
+
+.network-item-title {
+    font-weight: 600;
+    color: var(--text-primary);
+    margin: 0;
+    font-size: var(--font-size-sm);
+}
+
+.network-risk-badge {
+    padding: 2px 6px;
+    border-radius: var(--radius-sm);
+    font-weight: 500;
+    font-size: var(--font-size-xs);
+    text-transform: uppercase;
+}
+
+.network-risk-badge.high {
+    background: var(--error-color);
+    color: var(--text-white);
+}
+
+.network-risk-badge.critical {
+    background: var(--critical-color);
+    color: var(--text-white);
+}
+
+.network-item-details {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--spacing-sm);
+    font-size: var(--font-size-xs);
+    color: var(--text-secondary);
+}
+
+.network-metric {
+    display: flex;
+    justify-content: space-between;
+}
+
+.network-metric-value {
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+/* Network Toolbar */
+.network-toolbar {
+    position: absolute;
+    top: var(--spacing-md);
+    right: var(--spacing-md);
+    display: flex;
+    gap: var(--spacing-xs);
+    z-index: 100;
+}
+
+.network-btn {
+    background: rgba(255, 255, 255, 0.95);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--border-light);
+    color: var(--text-primary);
+    padding: var(--spacing-xs);
+    border-radius: var(--radius-md);
+    cursor: pointer;
+    transition: var(--transition-fast);
+    width: 36px;
+    height: 36px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.network-btn:hover {
+    background: var(--bg-secondary);
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-md);
+}
+
+.network-btn.active {
+    background: var(--primary-color);
+    color: var(--text-white);
+}
+
+/* Loading state for network */
+.network-loading {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    text-align: center;
+    color: var(--text-secondary);
+    z-index: 50;
+}
+
+.network-loading i {
+    font-size: 2rem;
+    margin-bottom: var(--spacing-md);
+    animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+
+/* Responsive Network Layout */
+@media (max-width: 1024px) {
+    .network-container {
+        grid-template-columns: 1fr;
+    }
+    
+    .network-details-panel {
+        order: -1;
+        max-height: none;
+        height: auto;
+    }
+    
+    .network-panel {
+        min-height: 400px;
+    }
+    
+    .network-controls {
+        grid-template-columns: repeat(2, 1fr);
+    }
+}
+
+@media (max-width: 768px) {
+    .network-controls {
+        grid-template-columns: 1fr;
+    }
+    
+    #network-visualization {
+        min-height: 300px;
+    }
+    
+    .network-legend {
+        position: relative;
+        margin-top: var(--spacing-md);
+    }
+}

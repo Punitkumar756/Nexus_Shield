@@ -1,0 +1,183 @@
+{
+  "ml_models": {
+    "Random Forest": {
+      "train_accuracy": 0.9887584928968499,
+      "test_accuracy": 0.9836956521739131,
+      "test_precision": 0.14814814814814814,
+      "test_recall": 0.2857142857142857,
+      "test_f1": 0.1951219512195122,
+      "test_report": {
+        "0.0": {
+          "precision": 0.9949924887330996,
+          "recall": 0.9885572139303482,
+          "f1-score": 0.9917644122785126,
+          "support": 2010.0
+        },
+        "1.0": {
+          "precision": 0.14814814814814814,
+          "recall": 0.2857142857142857,
+          "f1-score": 0.1951219512195122,
+          "support": 14.0
+        },
+        "accuracy": 0.9836956521739131,
+        "macro avg": {
+          "precision": 0.5715703184406239,
+          "recall": 0.6371357498223169,
+          "f1-score": 0.5934431817490124,
+          "support": 2024.0
+        },
+        "weighted avg": {
+          "precision": 0.9891348697764845,
+          "recall": 0.9836956521739131,
+          "f1-score": 0.9862540395241519,
+          "support": 2024.0
+        }
+      },
+      "confusion_matrix": [
+        [
+          1987,
+          23
+        ],
+        [
+          10,
+          4
+        ]
+      ],
+      "test_auc": 0.9453980099502488
+    },
+    "Gradient Boosting": {
+      "train_accuracy": 1.0,
+      "test_accuracy": 0.9935770750988142,
+      "test_precision": 0.5714285714285714,
+      "test_recall": 0.2857142857142857,
+      "test_f1": 0.38095238095238093,
+      "test_report": {
+        "0.0": {
+          "precision": 0.9950421417947447,
+          "recall": 0.9985074626865672,
+          "f1-score": 0.9967717904147008,
+          "support": 2010.0
+        },
+        "1.0": {
+          "precision": 0.5714285714285714,
+          "recall": 0.2857142857142857,
+          "f1-score": 0.38095238095238093,
+          "support": 14.0
+        },
+        "accuracy": 0.9935770750988142,
+        "macro avg": {
+          "precision": 0.7832353566116581,
+          "recall": 0.6421108742004265,
+          "f1-score": 0.6888620856835408,
+          "support": 2024.0
+        },
+        "weighted avg": {
+          "precision": 0.9921120084028838,
+          "recall": 0.9935770750988142,
+          "f1-score": 0.9925121699935187,
+          "support": 2024.0
+        }
+      },
+      "confusion_matrix": [
+        [
+          2007,
+          3
+        ],
+        [
+          10,
+          4
+        ]
+      ],
+      "test_auc": 0.96409026297086
+    },
+    "Logistic Regression": {
+      "train_accuracy": 0.7945645460160593,
+      "test_accuracy": 0.7984189723320159,
+      "test_precision": 0.026442307692307692,
+      "test_recall": 0.7857142857142857,
+      "test_f1": 0.05116279069767442,
+      "test_report": {
+        "0.0": {
+          "precision": 0.9981343283582089,
+          "recall": 0.7985074626865671,
+          "f1-score": 0.8872305140961857,
+          "support": 2010.0
+        },
+        "1.0": {
+          "precision": 0.026442307692307692,
+          "recall": 0.7857142857142857,
+          "f1-score": 0.05116279069767442,
+          "support": 14.0
+        },
+        "accuracy": 0.7984189723320159,
+        "macro avg": {
+          "precision": 0.5122883180252583,
+          "recall": 0.7921108742004264,
+          "f1-score": 0.46919665239693004,
+          "support": 2024.0
+        },
+        "weighted avg": {
+          "precision": 0.9914131384919429,
+          "recall": 0.7984189723320159,
+          "f1-score": 0.8814474369580537,
+          "support": 2024.0
+        }
+      },
+      "confusion_matrix": [
+        [
+          1605,
+          405
+        ],
+        [
+          3,
+          11
+        ]
+      ],
+      "test_auc": 0.9046908315565032
+    }
+  },
+  "feature_names": [
+    "log_amount",
+    "hour",
+    "day_of_week",
+    "is_weekend",
+    "month",
+    "is_night",
+    "transaction_type_encoded",
+    "amount_category",
+    "amount_rounded",
+    "account_id_length",
+    "account_starts_with_C",
+    "account_starts_with_M",
+    "to_account_length",
+    "to_starts_with_C",
+    "to_starts_with_M",
+    "is_self_transfer"
+  ],
+  "feature_importance": {
+    "log_amount": 0.6244511177421849,
+    "hour": 0.07498788335214328,
+    "day_of_week": 0.06942570966347572,
+    "is_weekend": 0.0005478238399826096,
+    "month": 0.0,
+    "is_night": 0.0021337106101366942,
+    "transaction_type_encoded": 0.07841556125369435,
+    "amount_category": 0.056773118859791125,
+    "amount_rounded": 0.03377344405574823,
+    "account_id_length": 0.014781943358859915,
+    "account_starts_with_C": 0.0,
+    "account_starts_with_M": 0.0,
+    "to_account_length": 0.029790645885229318,
+    "to_starts_with_C": 0.01435904378211168,
+    "to_starts_with_M": 0.000559997596642211,
+    "is_self_transfer": 0.0
+  },
+  "network_analysis": {
+    "num_nodes": 16612,
+    "num_edges": 10119,
+    "avg_in_degree": 0.6091379725499639,
+    "avg_out_degree": 0.6091379725499639,
+    "high_in_degree_nodes": 591,
+    "high_out_degree_nodes": 0
+  }
+}
