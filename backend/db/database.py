@@ -1,33 +1,41 @@
-from sqlalchemy import create_engine, MetaData
-from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import sessionmaker
-from core.config import settings
-import asyncio
+"""Database bootstrap v2.0 – pool settings from config, echo toggle."""
 
-# Database engine
-engine = create_engine(settings.DATABASE_URL)
+import logging
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker, declarative_base
+from core.config import settings
+
+logger = logging.getLogger(__name__)
+
+# Database engine with configurable pool
+engine = create_engine(
+    settings.DATABASE_URL,
+    pool_size=settings.DB_POOL_SIZE,
+    max_overflow=settings.DB_MAX_OVERFLOW,
+    pool_pre_ping=True,
+    echo=settings.LOG_LEVEL == "DEBUG",
+)
+
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
-# Base class for models
 Base = declarative_base()
 
-# Database dependency
+
 def get_db():
+    """FastAPI dependency – yields a DB session and ensures cleanup."""
     db = SessionLocal()
     try:
         yield db
     finally:
         db.close()
 
+
 async def init_db():
-    """Initialize database tables"""
+    """Create all tables (idempotent)."""
     try:
-        # Import all models to ensure they are registered
-        from models import account, transaction, alert
-        
-        # Create all tables
+        from models import account, transaction, alert  # noqa: F401
         Base.metadata.create_all(bind=engine)
-        print("✅ Database tables created successfully")
+        logger.info("Database tables created successfully")
     except Exception as e:
-        print(f"❌ Database initialization failed: {e}")
-        raise e
+        logger.error(f"Database initialization failed: {e}")
+        raise

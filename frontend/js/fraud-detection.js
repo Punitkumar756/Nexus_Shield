@@ -1,625 +1,457 @@
 /**
- * Fraud Detection Interface
- * Handles AI-powered fraud detection functionality
+ * Fraud Detection Interface v2.0
+ * AI-powered fraud detection with community detection,
+ * prediction caching indicators, and enhanced analytics.
  */
 
 class FraudDetectionUI {
     constructor() {
-        this.apiBaseUrl = 'http://localhost:8000/api/v1';
         this.modelLoaded = false;
         this.featureChart = null;
-        
+        this.predictionAnalyticsChart = null;
+        this.selectedFile = null;
+        this.batchData = null;
+
         this.initializeEventListeners();
         this.checkModelStatus();
     }
 
-    initializeEventListeners() {
-        // Model management
-        document.getElementById('load-model')?.addEventListener('click', () => this.loadModel());
-        document.getElementById('check-model-status')?.addEventListener('click', () => this.checkModelStatus());
-        
-        // Single transaction analysis
-        document.getElementById('analyze-transaction')?.addEventListener('click', () => this.analyzeSingleTransaction());
-        
-        // Batch analysis
-        document.getElementById('browse-csv')?.addEventListener('click', () => {
-            document.getElementById('csv-file-input').click();
-        });
-        
-        document.getElementById('csv-file-input')?.addEventListener('change', (e) => this.handleFileSelect(e));
-        document.getElementById('analyze-batch')?.addEventListener('click', () => this.analyzeBatchTransactions());
-        
-        // Feature importance
-        document.getElementById('get-feature-importance')?.addEventListener('click', () => this.getFeatureImportance());
-        
-        // Upload area drag and drop
-        const uploadArea = document.getElementById('upload-area');
-        if (uploadArea) {
-            uploadArea.addEventListener('dragover', (e) => {
-                e.preventDefault();
-                uploadArea.classList.add('dragover');
-            });
-            
-            uploadArea.addEventListener('dragleave', () => {
-                uploadArea.classList.remove('dragover');
-            });
-            
-            uploadArea.addEventListener('drop', (e) => {
-                e.preventDefault();
-                uploadArea.classList.remove('dragover');
-                const files = e.dataTransfer.files;
-                if (files.length > 0) {
-                    this.handleFileSelect({ target: { files } });
-                }
-            });
-        }
-        
-        // Set current datetime as default
-        const datetimeInput = document.getElementById('transaction-datetime');
-        if (datetimeInput) {
-            const now = new Date();
-            now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
-            datetimeInput.value = now.toISOString().slice(0, 16);
-        }
+    // ── Helpers ──────────────────────────────────────────────────────────
+    _btn(id) { return document.getElementById(id); }
+    _el(id)  { return document.getElementById(id); }
+
+    _withSpinner(btn, fn) {
+        if (!btn) return fn();
+        const orig = btn.innerHTML;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Working\u2026';
+        btn.disabled = true;
+        return fn().finally(() => { btn.innerHTML = orig; btn.disabled = false; });
     }
 
-    async loadModel() {
-        const button = document.getElementById('load-model');
-        const originalText = button.innerHTML;
-        
-        try {
-            button.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Loading...';
-            button.disabled = true;
-            
-            const response = await fetch(`${this.apiBaseUrl}/ml/load-model`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' }
+    // ── Event wiring ────────────────────────────────────────────────────
+    initializeEventListeners() {
+        this._btn('load-model')?.addEventListener('click', () => this.loadModel());
+        this._btn('check-model-status')?.addEventListener('click', () => this.checkModelStatus());
+        this._btn('analyze-transaction')?.addEventListener('click', () => this.analyzeSingleTransaction());
+        this._btn('browse-csv')?.addEventListener('click', () => this._el('csv-file-input')?.click());
+        this._el('csv-file-input')?.addEventListener('change', (e) => this.handleFileSelect(e));
+        this._btn('analyze-batch')?.addEventListener('click', () => this.analyzeBatchTransactions());
+        this._btn('get-feature-importance')?.addEventListener('click', () => this.getFeatureImportance());
+        this._btn('load-prediction-analytics')?.addEventListener('click', () => this.loadPredictionAnalytics());
+        this._btn('detect-communities')?.addEventListener('click', () => this.detectCommunities());
+
+        // Drag-and-drop
+        const uploadArea = this._el('upload-area');
+        if (uploadArea) {
+            uploadArea.addEventListener('dragover', (e) => { e.preventDefault(); uploadArea.classList.add('dragover'); });
+            uploadArea.addEventListener('dragleave', () => uploadArea.classList.remove('dragover'));
+            uploadArea.addEventListener('drop', (e) => {
+                e.preventDefault(); uploadArea.classList.remove('dragover');
+                if (e.dataTransfer.files.length) this.handleFileSelect({ target: { files: e.dataTransfer.files } });
             });
-            
-            const data = await response.json();
-            
-            if (response.ok && data.status === 'success') {
+        }
+
+        // Default datetime
+        const dt = this._el('transaction-datetime');
+        if (dt) { const n = new Date(); n.setMinutes(n.getMinutes() - n.getTimezoneOffset()); dt.value = n.toISOString().slice(0, 16); }
+    }
+
+    // ── Model management ────────────────────────────────────────────────
+    async loadModel() {
+        await this._withSpinner(this._btn('load-model'), async () => {
+            const data = await API.loadModel();
+            if (data.status === 'success') {
                 this.modelLoaded = true;
-                this.updateModelStatus(data.model_info);
-                this.showNotification('Model loaded successfully!', 'success');
+                this.updateModelStatus(data);
+                Utils.showToast('Model loaded successfully', 'success');
             } else {
                 throw new Error(data.detail || 'Failed to load model');
             }
-            
-        } catch (error) {
-            console.error('Error loading model:', error);
-            this.showNotification('Failed to load model: ' + error.message, 'error');
-        } finally {
-            button.innerHTML = originalText;
-            button.disabled = false;
-        }
+        });
     }
 
     async checkModelStatus() {
         try {
-            const response = await fetch(`${this.apiBaseUrl}/ml/model-status`);
-            const data = await response.json();
-            
+            const data = await API.getMLHealth();
             this.modelLoaded = data.is_loaded;
             this.updateModelStatus(data);
-            
-        } catch (error) {
-            console.error('Error checking model status:', error);
-            this.showNotification('Failed to check model status', 'error');
+        } catch (err) {
+            console.error('Model status check failed:', err);
         }
     }
 
     updateModelStatus(modelInfo) {
-        const statusElement = document.getElementById('model-status');
-        const typeElement = document.getElementById('model-type');
-        const accuracyElement = document.getElementById('model-accuracy');
-        const f1Element = document.getElementById('model-f1');
-        const aucElement = document.getElementById('model-auc');
-        
-        if (statusElement) {
-            statusElement.textContent = this.modelLoaded ? 'Loaded' : 'Not Loaded';
-            statusElement.className = `status-badge ${this.modelLoaded ? 'active' : 'inactive'}`;
+        const set = (id, txt) => { const el = this._el(id); if (el) el.textContent = txt; };
+
+        const statusEl = this._el('model-status');
+        if (statusEl) {
+            statusEl.textContent = this.modelLoaded ? 'Loaded' : 'Not Loaded';
+            statusEl.className = `status-badge ${this.modelLoaded ? 'active' : 'inactive'}`;
         }
-        
-        if (modelInfo && modelInfo.model_info) {
-            const info = modelInfo.model_info;
-            
-            if (typeElement) {
-                typeElement.textContent = info.name || 'N/A';
-            }
-            
-            if (info.metrics) {
-                if (accuracyElement) {
-                    accuracyElement.textContent = info.metrics.test_accuracy 
-                        ? (info.metrics.test_accuracy * 100).toFixed(2) + '%' 
-                        : 'N/A';
-                }
-                
-                if (f1Element) {
-                    f1Element.textContent = info.metrics.test_f1 
-                        ? info.metrics.test_f1.toFixed(4) 
-                        : 'N/A';
-                }
-                
-                if (aucElement) {
-                    aucElement.textContent = info.metrics.test_auc 
-                        ? info.metrics.test_auc.toFixed(4) 
-                        : 'N/A';
-                }
-            }
+
+        const info = modelInfo?.model_info;
+        if (!info) return;
+
+        set('model-type', info.name || 'N/A');
+        set('model-version', info.version || modelInfo.model_version || 'N/A');
+
+        if (info.metrics) {
+            set('model-accuracy', info.metrics.test_accuracy ? (info.metrics.test_accuracy * 100).toFixed(2) + '%' : 'N/A');
+            set('model-f1', info.metrics.test_f1 ? info.metrics.test_f1.toFixed(4) : 'N/A');
+            set('model-auc', info.metrics.test_auc ? info.metrics.test_auc.toFixed(4) : 'N/A');
         }
     }
 
+    // ── Single transaction analysis ─────────────────────────────────────
     async analyzeSingleTransaction() {
-        if (!this.modelLoaded) {
-            this.showNotification('Please load the model first', 'warning');
-            return;
-        }
+        if (!this.modelLoaded) return Utils.showToast('Please load the model first', 'warning');
 
-        const accountId = document.getElementById('account-id')?.value?.trim();
-        const toAccountId = document.getElementById('to-account-id')?.value?.trim();
-        const amount = parseFloat(document.getElementById('transaction-amount')?.value);
-        const transactionType = document.getElementById('transaction-type')?.value;
-        const datetime = document.getElementById('transaction-datetime')?.value;
-        const fromAccountId = document.getElementById('from-account-id')?.value?.trim();
+        const val = (id) => this._el(id)?.value?.trim();
+        const accountId = val('account-id');
+        const amount = parseFloat(val('transaction-amount'));
+        const transactionType = val('transaction-type');
+        if (!accountId || !amount || !transactionType) return Utils.showToast('Please fill in all required fields', 'warning');
 
-        // Validation
-        if (!accountId || !amount || !transactionType) {
-            this.showNotification('Please fill in all required fields', 'warning');
-            return;
-        }
-
-        const button = document.getElementById('analyze-transaction');
-        const originalText = button.innerHTML;
-        
-        try {
-            button.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Analyzing...';
-            button.disabled = true;
-            
-            const transactionData = {
+        await this._withSpinner(this._btn('analyze-transaction'), async () => {
+            const txn = {
                 account_id: accountId,
-                from_account_id: fromAccountId || accountId,
-                to_account_id: toAccountId || accountId,
-                amount: amount,
+                from_account_id: val('from-account-id') || accountId,
+                to_account_id: val('to-account-id') || accountId,
+                amount,
                 transaction_type: transactionType,
-                timestamp: datetime || new Date().toISOString()
+                timestamp: val('transaction-datetime') || new Date().toISOString()
             };
-            
-            const response = await fetch(`${this.apiBaseUrl}/ml/predict/transaction`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(transactionData)
-            });
-            
-            const data = await response.json();
-            
-            if (response.ok && data.status === 'success') {
+            const data = await API.predictTransaction(txn);
+            if (data.status === 'success') {
                 this.displaySingleTransactionResult(data);
             } else {
                 throw new Error(data.detail || 'Analysis failed');
             }
-            
-        } catch (error) {
-            console.error('Error analyzing transaction:', error);
-            this.showNotification('Analysis failed: ' + error.message, 'error');
-        } finally {
-            button.innerHTML = originalText;
-            button.disabled = false;
-        }
+        });
     }
 
     displaySingleTransactionResult(data) {
-        const resultsContainer = document.getElementById('single-analysis-results');
-        const prediction = data.prediction;
-        
-        const riskClass = this.getRiskClass(prediction.risk_level);
-        const probabilityPercent = (prediction.mule_probability * 100).toFixed(2);
-        
-        resultsContainer.innerHTML = `
+        const container = this._el('single-analysis-results');
+        if (!container) return;
+        const p = data.prediction;
+        const riskCls = this.getRiskClass(p.risk_level);
+        const prob = (p.mule_probability * 100).toFixed(2);
+        const cachedBadge = p.from_cache
+            ? '<span class="cache-badge cached"><i class="fas fa-bolt"></i> Cached</span>'
+            : '<span class="cache-badge fresh"><i class="fas fa-microchip"></i> Computed</span>';
+
+        container.innerHTML = `
             <div class="analysis-result-card">
                 <div class="result-header">
-                    <h4>Transaction Analysis Result</h4>
-                    <div class="risk-badge ${riskClass}">${prediction.risk_level} RISK</div>
+                    <h4>Transaction Analysis Result ${cachedBadge}</h4>
+                    <div class="risk-badge ${riskCls}">${p.risk_level} RISK</div>
                 </div>
-                
                 <div class="result-metrics">
                     <div class="metric">
                         <label>Fraud Probability:</label>
                         <div class="probability-bar">
-                            <div class="probability-fill" style="width: ${probabilityPercent}%"></div>
-                            <span class="probability-text">${probabilityPercent}%</span>
+                            <div class="probability-fill ${riskCls}" style="width:${prob}%"></div>
+                            <span class="probability-text">${prob}%</span>
                         </div>
                     </div>
-                    
                     <div class="metric">
                         <label>Classification:</label>
-                        <span class="${prediction.is_mule ? 'fraud-positive' : 'fraud-negative'}">
-                            ${prediction.is_mule ? 'POTENTIAL MULE ACCOUNT' : 'NORMAL TRANSACTION'}
+                        <span class="${p.is_mule ? 'fraud-positive' : 'fraud-negative'}">
+                            ${p.is_mule ? 'POTENTIAL MULE ACCOUNT' : 'NORMAL TRANSACTION'}
                         </span>
                     </div>
-                    
                     <div class="metric">
                         <label>Confidence:</label>
-                        <span>${(prediction.confidence * 100).toFixed(2)}%</span>
+                        <span>${(p.confidence * 100).toFixed(2)}%</span>
                     </div>
                 </div>
-                
                 <div class="feature-contributions">
                     <h5>Key Factors:</h5>
                     <div class="features-list">
-                        ${this.renderFeatureContributions(prediction.feature_contributions)}
+                        ${this.renderFeatureContributions(p.feature_contributions)}
                     </div>
                 </div>
-                
                 <div class="recommendation">
                     <h5>Recommendation:</h5>
-                    <p>${this.getRecommendation(prediction.risk_level, prediction.mule_probability)}</p>
+                    <p>${this.getRecommendation(p.risk_level, p.mule_probability)}</p>
                 </div>
-            </div>
-        `;
-        
-        resultsContainer.style.display = 'block';
+            </div>`;
+        container.style.display = 'block';
     }
 
     renderFeatureContributions(contributions) {
         if (!contributions) return '<p>No feature data available</p>';
-        
-        // Sort by importance and take top 5
-        const sortedFeatures = Object.entries(contributions)
-            .sort(([,a], [,b]) => b.importance - a.importance)
-            .slice(0, 5);
-            
-        return sortedFeatures.map(([feature, data]) => `
-            <div class="feature-item">
-                <span class="feature-name">${this.formatFeatureName(feature)}</span>
-                <span class="feature-importance">${(data.importance * 100).toFixed(1)}%</span>
-                <span class="feature-value">${data.value}</span>
-            </div>
-        `).join('');
+        return Object.entries(contributions)
+            .sort(([, a], [, b]) => b.importance - a.importance)
+            .slice(0, 5)
+            .map(([f, d]) => `
+                <div class="feature-item">
+                    <span class="feature-name">${this.formatFeatureName(f)}</span>
+                    <span class="feature-importance">${(d.importance * 100).toFixed(1)}%</span>
+                    <span class="feature-value">${typeof d.value === 'number' ? d.value.toFixed(4) : d.value}</span>
+                </div>`).join('');
     }
 
-    formatFeatureName(name) {
-        return name.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
+    formatFeatureName(name) { return name.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()); }
+
+    getRiskClass(level) {
+        return { HIGH: 'risk-high', 'MEDIUM-HIGH': 'risk-medium-high', MEDIUM: 'risk-medium', 'LOW-MEDIUM': 'risk-low-medium', LOW: 'risk-low' }[level] || 'risk-low';
     }
 
-    getRiskClass(riskLevel) {
-        const riskClasses = {
-            'HIGH': 'risk-high',
-            'MEDIUM-HIGH': 'risk-medium-high',
-            'MEDIUM': 'risk-medium',
-            'LOW-MEDIUM': 'risk-low-medium',
-            'LOW': 'risk-low'
+    getRecommendation(level, prob) {
+        const map = {
+            HIGH: '🚨 High fraud risk detected. Immediate investigation recommended. Consider blocking the account pending review.',
+            'MEDIUM-HIGH': '⚠️ Elevated fraud risk. Manual review recommended. Monitor account for suspicious activities.',
+            MEDIUM: '📋 Moderate risk detected. Enhanced monitoring recommended for this account.',
+            'LOW-MEDIUM': '✅ Low-moderate risk. Standard monitoring procedures apply.'
         };
-        return riskClasses[riskLevel] || 'risk-low';
+        return map[level] || '✅ Low fraud risk. Transaction appears normal.';
     }
 
-    getRecommendation(riskLevel, probability) {
-        if (riskLevel === 'HIGH') {
-            return '🚨 High fraud risk detected. Immediate investigation recommended. Consider blocking the account pending review.';
-        } else if (riskLevel === 'MEDIUM-HIGH') {
-            return '⚠️ Elevated fraud risk. Manual review recommended. Monitor account for suspicious activities.';
-        } else if (riskLevel === 'MEDIUM') {
-            return '📋 Moderate risk detected. Enhanced monitoring recommended for this account.';
-        } else if (riskLevel === 'LOW-MEDIUM') {
-            return '✅ Low-moderate risk. Standard monitoring procedures apply.';
-        } else {
-            return '✅ Low fraud risk. Transaction appears normal.';
-        }
-    }
-
+    // ── File select & batch ─────────────────────────────────────────────
     handleFileSelect(event) {
         const file = event.target.files[0];
         if (!file) return;
-        
-        if (!file.name.toLowerCase().endsWith('.csv')) {
-            this.showNotification('Please select a CSV file', 'warning');
-            return;
+        if (!file.name.toLowerCase().endsWith('.csv')) return Utils.showToast('Please select a CSV file', 'warning');
+
+        const batchBtn = this._btn('analyze-batch');
+        if (batchBtn) batchBtn.disabled = false;
+
+        const area = this._el('upload-area');
+        if (area) {
+            area.innerHTML = `
+                <i class="fas fa-file-csv"></i>
+                <h4>File Selected</h4>
+                <p><strong>${file.name}</strong> (${(file.size / 1024).toFixed(1)} KB)</p>
+                <button class="btn btn-secondary" id="browse-csv-again"><i class="fas fa-folder-open"></i> Choose Different</button>`;
+            this._btn('browse-csv-again')?.addEventListener('click', () => this._el('csv-file-input')?.click());
         }
-        
-        document.getElementById('analyze-batch').disabled = false;
-        
-        // Update upload area to show selected file
-        const uploadArea = document.getElementById('upload-area');
-        uploadArea.innerHTML = `
-            <i class="fas fa-file-csv"></i>
-            <h4>File Selected</h4>
-            <p><strong>${file.name}</strong> (${(file.size / 1024).toFixed(1)} KB)</p>
-            <button class="btn btn-secondary" id="browse-csv-again">
-                <i class="fas fa-folder-open"></i> Choose Different File
-            </button>
-        `;
-        
-        document.getElementById('browse-csv-again')?.addEventListener('click', () => {
-            document.getElementById('csv-file-input').click();
-        });
-        
         this.selectedFile = file;
     }
 
     async analyzeBatchTransactions() {
-        if (!this.modelLoaded) {
-            this.showNotification('Please load the model first', 'warning');
-            return;
-        }
+        if (!this.modelLoaded) return Utils.showToast('Load model first', 'warning');
+        if (!this.selectedFile) return Utils.showToast('Select a CSV file first', 'warning');
 
-        if (!this.selectedFile) {
-            this.showNotification('Please select a CSV file first', 'warning');
-            return;
-        }
-
-        const button = document.getElementById('analyze-batch');
-        const progressContainer = document.getElementById('batch-progress');
-        const originalText = button.innerHTML;
-        
-        try {
-            button.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Processing...';
-            button.disabled = true;
-            progressContainer.style.display = 'block';
-            
-            const formData = new FormData();
-            formData.append('file', this.selectedFile);
-            
-            const response = await fetch(`${this.apiBaseUrl}/ml/upload-csv`, {
-                method: 'POST',
-                body: formData
-            });
-            
-            const data = await response.json();
-            
-            if (response.ok && data.status === 'success') {
+        const prog = this._el('batch-progress');
+        await this._withSpinner(this._btn('analyze-batch'), async () => {
+            if (prog) prog.style.display = 'block';
+            const data = await API.uploadCSV(this.selectedFile);
+            if (data.status === 'success') {
                 this.displayBatchResults(data);
-                progressContainer.style.display = 'none';
             } else {
                 throw new Error(data.detail || 'Batch analysis failed');
             }
-            
-        } catch (error) {
-            console.error('Error analyzing batch:', error);
-            this.showNotification('Batch analysis failed: ' + error.message, 'error');
-            progressContainer.style.display = 'none';
-        } finally {
-            button.innerHTML = originalText;
-            button.disabled = false;
-        }
+        });
+        if (prog) prog.style.display = 'none';
     }
 
     displayBatchResults(data) {
-        const resultsContainer = document.getElementById('batch-analysis-results');
-        const summary = data.summary;
-        
-        // Create summary statistics
-        const totalTransactions = data.total_transactions;
-        const highRiskCount = summary.high_risk || 0;
-        const mediumRiskCount = summary.medium_risk || 0;
-        const lowRiskCount = summary.low_risk || 0;
-        
-        resultsContainer.innerHTML = `
+        const container = this._el('batch-analysis-results');
+        if (!container) return;
+        const s = data.summary || {};
+        const cached = s.cached || 0;
+
+        container.innerHTML = `
             <div class="batch-results-container">
                 <div class="batch-summary">
                     <h4>Batch Analysis Summary</h4>
                     <div class="summary-grid">
-                        <div class="summary-item">
-                            <div class="summary-number">${totalTransactions}</div>
-                            <div class="summary-label">Total Transactions</div>
-                        </div>
-                        <div class="summary-item risk-high">
-                            <div class="summary-number">${highRiskCount}</div>
-                            <div class="summary-label">High Risk</div>
-                        </div>
-                        <div class="summary-item risk-medium">
-                            <div class="summary-number">${mediumRiskCount}</div>
-                            <div class="summary-label">Medium Risk</div>
-                        </div>
-                        <div class="summary-item risk-low">
-                            <div class="summary-number">${lowRiskCount}</div>
-                            <div class="summary-label">Low Risk</div>
-                        </div>
+                        <div class="summary-item"><div class="summary-number">${data.total_transactions || 0}</div><div class="summary-label">Total</div></div>
+                        <div class="summary-item risk-high"><div class="summary-number">${s.high_risk || 0}</div><div class="summary-label">High Risk</div></div>
+                        <div class="summary-item risk-medium"><div class="summary-number">${s.medium_risk || 0}</div><div class="summary-label">Medium Risk</div></div>
+                        <div class="summary-item risk-low"><div class="summary-number">${s.low_risk || 0}</div><div class="summary-label">Low Risk</div></div>
+                        ${cached ? `<div class="summary-item cache-info"><div class="summary-number">${cached}</div><div class="summary-label">Cache Hits</div></div>` : ''}
                     </div>
                 </div>
-                
                 <div class="batch-details">
                     <h4>Transaction Details</h4>
-                    <div class="transaction-list">
-                        ${this.renderBatchTransactionList(data.predictions)}
-                    </div>
+                    <div class="transaction-list">${this.renderBatchTransactionList(data.predictions)}</div>
                 </div>
-                
                 <div class="batch-actions">
-                    <button class="btn btn-primary" onclick="fraudDetectionUI.exportBatchResults()">
-                        <i class="fas fa-download"></i> Export Results
-                    </button>
+                    <button class="btn btn-primary" onclick="fraudDetectionUI.exportBatchResults()"><i class="fas fa-download"></i> Export Results</button>
                 </div>
-            </div>
-        `;
-        
-        resultsContainer.style.display = 'block';
-        this.batchData = data; // Store for export
+            </div>`;
+        container.style.display = 'block';
+        this.batchData = data;
     }
 
     renderBatchTransactionList(predictions) {
-        if (!predictions || predictions.length === 0) return '<p>No predictions available</p>';
-        
-        // Sort by risk level and probability
-        const riskOrder = { 'HIGH': 0, 'MEDIUM-HIGH': 1, 'MEDIUM': 2, 'LOW-MEDIUM': 3, 'LOW': 4 };
-        
-        const sortedPredictions = predictions
-            .filter(p => !p.error)
-            .sort((a, b) => {
-                const aRisk = riskOrder[a.risk_level] || 5;
-                const bRisk = riskOrder[b.risk_level] || 5;
-                if (aRisk !== bRisk) return aRisk - bRisk;
-                return b.mule_probability - a.mule_probability;
-            });
-            
-        return sortedPredictions.slice(0, 20).map(prediction => {
-            const riskClass = this.getRiskClass(prediction.risk_level);
-            const probabilityPercent = (prediction.mule_probability * 100).toFixed(1);
-            
-            return `
-                <div class="transaction-row ${riskClass}">
+        if (!predictions?.length) return '<p>No predictions available</p>';
+        const order = { HIGH: 0, 'MEDIUM-HIGH': 1, MEDIUM: 2, 'LOW-MEDIUM': 3, LOW: 4 };
+        return predictions.filter(p => !p.error)
+            .sort((a, b) => (order[a.risk_level] ?? 5) - (order[b.risk_level] ?? 5) || b.mule_probability - a.mule_probability)
+            .slice(0, 30)
+            .map(p => {
+                const cls = this.getRiskClass(p.risk_level);
+                const pct = (p.mule_probability * 100).toFixed(1);
+                const cacheIcon = p.from_cache ? ' <i class="fas fa-bolt cache-icon" title="Cached"></i>' : '';
+                return `<div class="transaction-row ${cls}">
                     <div class="transaction-info">
-                        <span class="transaction-id">${prediction.transaction_id || 'N/A'}</span>
-                        <span class="risk-badge ${riskClass}">${prediction.risk_level}</span>
+                        <span class="transaction-id">${p.transaction_id || 'N/A'}${cacheIcon}</span>
+                        <span class="risk-badge ${cls}">${p.risk_level}</span>
                     </div>
                     <div class="transaction-probability">
-                        <div class="probability-bar-small">
-                            <div class="probability-fill" style="width: ${probabilityPercent}%"></div>
-                        </div>
-                        <span class="probability-text">${probabilityPercent}%</span>
+                        <div class="probability-bar-small"><div class="probability-fill" style="width:${pct}%"></div></div>
+                        <span class="probability-text">${pct}%</span>
                     </div>
-                </div>
-            `;
-        }).join('');
+                </div>`;
+            }).join('');
     }
 
+    // ── Feature importance ──────────────────────────────────────────────
     async getFeatureImportance() {
-        if (!this.modelLoaded) {
-            this.showNotification('Please load the model first', 'warning');
-            return;
-        }
-
-        const button = document.getElementById('get-feature-importance');
-        const originalText = button.innerHTML;
-        
-        try {
-            button.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Loading...';
-            button.disabled = true;
-            
-            const response = await fetch(`${this.apiBaseUrl}/ml/feature-importance`);
-            const data = await response.json();
-            
-            if (response.ok && data.status === 'success') {
-                this.renderFeatureImportanceChart(data.feature_importance);
+        if (!this.modelLoaded) return Utils.showToast('Load model first', 'warning');
+        await this._withSpinner(this._btn('get-feature-importance'), async () => {
+            const data = await API.getFeatureImportance();
+            if (data.status === 'success') {
+                this.renderFeatureImportanceChart(data.feature_importance, data.ranked);
             } else {
-                throw new Error(data.detail || 'Failed to get feature importance');
+                throw new Error(data.detail || 'Failed');
             }
-            
-        } catch (error) {
-            console.error('Error getting feature importance:', error);
-            this.showNotification('Failed to get feature importance: ' + error.message, 'error');
-        } finally {
-            button.innerHTML = originalText;
-            button.disabled = false;
-        }
+        });
     }
 
-    renderFeatureImportanceChart(featureImportance) {
-        const ctx = document.getElementById('feature-importance-chart').getContext('2d');
-        
-        if (this.featureChart) {
-            this.featureChart.destroy();
+    renderFeatureImportanceChart(featureImportance, ranked) {
+        const canvas = this._el('feature-importance-chart');
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+        if (this.featureChart) this.featureChart.destroy();
+
+        // Use ranked order if available, else fall back to dict
+        let labels, values;
+        if (ranked?.length) {
+            labels = ranked.map(r => this.formatFeatureName(r.feature));
+            values = ranked.map(r => r.importance);
+        } else {
+            const entries = Object.entries(featureImportance).sort(([, a], [, b]) => b - a);
+            labels = entries.map(([k]) => this.formatFeatureName(k));
+            values = entries.map(([, v]) => v);
         }
-        
-        const features = Object.keys(featureImportance);
-        const importances = Object.values(featureImportance);
-        
+
+        const isDark = document.body.classList.contains('dark-mode');
+        const textColor = isDark ? '#e0e0e0' : '#333';
+
         this.featureChart = new Chart(ctx, {
-            type: 'horizontalBar',
+            type: 'bar',
             data: {
-                labels: features.map(f => this.formatFeatureName(f)),
+                labels,
                 datasets: [{
-                    label: 'Feature Importance',
-                    data: importances,
-                    backgroundColor: 'rgba(54, 162, 235, 0.6)',
-                    borderColor: 'rgba(54, 162, 235, 1)',
+                    label: 'Importance',
+                    data: values,
+                    backgroundColor: values.map((_, i) => `hsla(${210 + i * 12}, 70%, 55%, 0.7)`),
+                    borderColor: values.map((_, i) => `hsla(${210 + i * 12}, 70%, 45%, 1)`),
                     borderWidth: 1
                 }]
             },
             options: {
+                indexAxis: 'y',
                 responsive: true,
                 maintainAspectRatio: false,
-                scales: {
-                    xAxes: [{
-                        beginAtZero: true,
-                        ticks: {
-                            callback: function(value) {
-                                return (value * 100).toFixed(1) + '%';
-                            }
-                        }
-                    }]
+                plugins: {
+                    legend: { display: false },
+                    tooltip: { callbacks: { label: (ctx) => `Importance: ${(ctx.raw * 100).toFixed(2)}%` } }
                 },
-                tooltips: {
-                    callbacks: {
-                        label: function(tooltipItem) {
-                            return 'Importance: ' + (tooltipItem.xLabel * 100).toFixed(2) + '%';
-                        }
-                    }
+                scales: {
+                    x: { beginAtZero: true, ticks: { color: textColor, callback: (v) => (v * 100).toFixed(0) + '%' }, grid: { color: isDark ? '#444' : '#eee' } },
+                    y: { ticks: { color: textColor }, grid: { display: false } }
                 }
             }
         });
     }
 
+    // ── Prediction analytics ────────────────────────────────────────────
+    async loadPredictionAnalytics() {
+        if (!CONFIG.FEATURES.PREDICTION_CACHE) return;
+        await this._withSpinner(this._btn('load-prediction-analytics'), async () => {
+            const data = await API.getPredictionAnalytics();
+            this.displayPredictionAnalytics(data);
+        });
+    }
+
+    displayPredictionAnalytics(data) {
+        const container = this._el('prediction-analytics-results');
+        if (!container) return;
+
+        const analytics = data.analytics || data;
+        const total = analytics.total_predictions || 0;
+        const cacheHits = analytics.cache_hits || 0;
+        const hitRate = total > 0 ? ((cacheHits / total) * 100).toFixed(1) : '0.0';
+        const avgProb = analytics.avg_probability != null ? (analytics.avg_probability * 100).toFixed(2) : 'N/A';
+
+        container.innerHTML = `
+            <div class="analytics-card">
+                <h4>Prediction Analytics</h4>
+                <div class="analytics-grid">
+                    <div class="analytics-item"><div class="analytics-value">${total}</div><div class="analytics-label">Total Predictions</div></div>
+                    <div class="analytics-item"><div class="analytics-value">${cacheHits}</div><div class="analytics-label">Cache Hits</div></div>
+                    <div class="analytics-item"><div class="analytics-value">${hitRate}%</div><div class="analytics-label">Cache Hit Rate</div></div>
+                    <div class="analytics-item"><div class="analytics-value">${avgProb}%</div><div class="analytics-label">Avg Probability</div></div>
+                </div>
+                ${analytics.risk_distribution ? this._renderRiskDistribution(analytics.risk_distribution) : ''}
+            </div>`;
+        container.style.display = 'block';
+    }
+
+    _renderRiskDistribution(dist) {
+        const colors = { HIGH: '#e74c3c', 'MEDIUM-HIGH': '#e67e22', MEDIUM: '#f1c40f', 'LOW-MEDIUM': '#2ecc71', LOW: '#3498db' };
+        const total = Object.values(dist).reduce((a, b) => a + b, 0) || 1;
+        return `<div class="risk-dist-bar">${Object.entries(dist).map(([k, v]) =>
+            `<div class="risk-segment" style="width:${(v / total * 100).toFixed(1)}%;background:${colors[k] || '#999'}" title="${k}: ${v}"></div>`
+        ).join('')}</div>`;
+    }
+
+    // ── Community detection ─────────────────────────────────────────────
+    async detectCommunities() {
+        if (!CONFIG.FEATURES.COMMUNITY_DETECTION) return Utils.showToast('Community detection is disabled', 'info');
+        await this._withSpinner(this._btn('detect-communities'), async () => {
+            const data = await API.detectCommunities();
+            this.displayCommunityResults(data);
+        });
+    }
+
+    displayCommunityResults(data) {
+        const container = this._el('community-results');
+        if (!container) return;
+        const communities = data.communities || [];
+        const count = data.total_communities || communities.length;
+
+        container.innerHTML = `
+            <div class="community-card">
+                <h4><i class="fas fa-project-diagram"></i> ${count} Communities Detected</h4>
+                <p>Algorithm: ${data.algorithm || 'louvain'} &bull; Modularity: ${data.modularity?.toFixed(4) || 'N/A'}</p>
+                <div class="community-list">
+                    ${communities.slice(0, 10).map((c, i) => `
+                        <div class="community-item" style="border-left:4px solid ${CONFIG.NETWORK?.COMMUNITY_COLORS?.[i % 10] || '#3498db'}">
+                            <strong>Community ${c.community_id ?? i}</strong>
+                            <span>${c.size || c.members?.length || 0} members</span>
+                            ${c.avg_risk != null ? `<span class="risk-badge ${c.avg_risk > 0.7 ? 'risk-high' : c.avg_risk > 0.4 ? 'risk-medium' : 'risk-low'}">${(c.avg_risk * 100).toFixed(0)}% avg risk</span>` : ''}
+                        </div>`).join('')}
+                </div>
+            </div>`;
+        container.style.display = 'block';
+    }
+
+    // ── Export ───────────────────────────────────────────────────────────
     exportBatchResults() {
         if (!this.batchData) return;
-        
-        const csvContent = this.convertToCSV(this.batchData.predictions);
-        const blob = new Blob([csvContent], { type: 'text/csv' });
-        const url = window.URL.createObjectURL(blob);
-        
+        const csv = this.convertToCSV(this.batchData.predictions);
+        const blob = new Blob([csv], { type: 'text/csv' });
+        const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `fraud_analysis_results_${new Date().toISOString().slice(0, 10)}.csv`;
+        a.download = `fraud_analysis_${new Date().toISOString().slice(0, 10)}.csv`;
         a.click();
-        
-        window.URL.revokeObjectURL(url);
+        URL.revokeObjectURL(url);
     }
 
     convertToCSV(data) {
-        const headers = ['Transaction ID', 'Is Mule', 'Mule Probability', 'Risk Level', 'Confidence'];
-        const csvRows = [headers.join(',')];
-        
-        data.forEach(prediction => {
-            if (!prediction.error) {
-                const row = [
-                    prediction.transaction_id || 'N/A',
-                    prediction.is_mule || false,
-                    prediction.mule_probability || 0,
-                    prediction.risk_level || 'UNKNOWN',
-                    prediction.confidence || 0
-                ];
-                csvRows.push(row.join(','));
-            }
+        const headers = ['Transaction ID', 'Is Mule', 'Mule Probability', 'Risk Level', 'Confidence', 'Cached'];
+        const rows = [headers.join(',')];
+        (data || []).forEach(p => {
+            if (!p.error) rows.push([p.transaction_id || 'N/A', p.is_mule || false, p.mule_probability || 0, p.risk_level || 'UNKNOWN', p.confidence || 0, p.from_cache || false].join(','));
         });
-        
-        return csvRows.join('\n');
-    }
-
-    showNotification(message, type = 'info') {
-        // Create notification element
-        const notification = document.createElement('div');
-        notification.className = `notification notification-${type}`;
-        notification.innerHTML = `
-            <i class="fas fa-${this.getNotificationIcon(type)}"></i>
-            <span>${message}</span>
-            <button class="notification-close">&times;</button>
-        `;
-        
-        // Add to page
-        document.body.appendChild(notification);
-        
-        // Auto remove after 5 seconds
-        setTimeout(() => {
-            if (notification.parentNode) {
-                notification.parentNode.removeChild(notification);
-            }
-        }, 5000);
-        
-        // Manual close
-        notification.querySelector('.notification-close').addEventListener('click', () => {
-            if (notification.parentNode) {
-                notification.parentNode.removeChild(notification);
-            }
-        });
-    }
-
-    getNotificationIcon(type) {
-        const icons = {
-            'success': 'check-circle',
-            'error': 'exclamation-circle',
-            'warning': 'exclamation-triangle',
-            'info': 'info-circle'
-        };
-        return icons[type] || 'info-circle';
+        return rows.join('\n');
     }
 }
 

@@ -1,4 +1,4 @@
-// API Service Module
+// API Service Module v2.0 – new endpoints for community, layering, temporal, prediction analytics
 class APIService {
     constructor() {
         this.baseURL = CONFIG.API_BASE_URL;
@@ -8,20 +8,14 @@ class APIService {
         };
         this.requestQueue = [];
         this.isOnline = navigator.onLine;
-        
-        // Setup offline/online event listeners
-        window.addEventListener('online', () => {
-            this.isOnline = true;
-            this.processQueue();
-        });
-        
-        window.addEventListener('offline', () => {
-            this.isOnline = false;
-        });
+        this._inflightCount = 0;
+
+        window.addEventListener('online', () => { this.isOnline = true; this.processQueue(); });
+        window.addEventListener('offline', () => { this.isOnline = false; });
     }
 
-    // Generic request method with error handling and retry logic
-    async request(endpoint, options = {}) {
+    // ── Core request with retry ─────────────────────────────────────────
+    async request(endpoint, options = {}, retries = 1) {
         const url = `${this.baseURL}${endpoint}`;
         const config = {
             method: 'GET',
@@ -29,53 +23,56 @@ class APIService {
             ...options
         };
 
-        // Add request to queue if offline
-        if (!this.isOnline) {
-            return this.queueRequest(url, config);
-        }
+        if (!this.isOnline) return this.queueRequest(url, config);
 
-        try {
-            this.showLoading();
-            const response = await fetch(url, config);
-            
-            if (!response.ok) {
-                throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+        for (let attempt = 0; attempt <= retries; attempt++) {
+            try {
+                this.showLoading();
+                this._inflightCount++;
+                const response = await fetch(url, config);
+                this._inflightCount--;
+
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                }
+
+                const data = await response.json();
+                this.hideLoading();
+                return { success: true, data };
+            } catch (error) {
+                this._inflightCount--;
+                if (attempt === retries) {
+                    this.hideLoading();
+                    console.error(`API Request failed: ${url}`, error);
+                    this._handleError(error);
+                    return { success: false, error: error.message };
+                }
+                await new Promise(r => setTimeout(r, 500 * (attempt + 1)));
             }
-            
-            const data = await response.json();
-            this.hideLoading();
-            return { success: true, data };
-            
-        } catch (error) {
-            this.hideLoading();
-            console.error(`API Request failed: ${url}`, error);
-            
-            // Handle specific error types
-            if (error.name === 'TypeError' && error.message.includes('fetch')) {
-                Utils.showToast(CONFIG.ERRORS.NETWORK_ERROR, 'error');
-            } else if (error.message.includes('401')) {
-                Utils.showToast(CONFIG.ERRORS.UNAUTHORIZED, 'error');
-            } else if (error.message.includes('500')) {
-                Utils.showToast(CONFIG.ERRORS.SERVER_ERROR, 'error');
-            } else {
-                Utils.showToast(error.message || CONFIG.ERRORS.NETWORK_ERROR, 'error');
-            }
-            
-            return { success: false, error: error.message };
         }
     }
 
-    // Queue requests when offline
+    _handleError(error) {
+        if (error.name === 'TypeError' && error.message.includes('fetch')) {
+            Utils.showToast(CONFIG.ERRORS.NETWORK_ERROR, 'error');
+        } else if (error.message.includes('401')) {
+            Utils.showToast(CONFIG.ERRORS.UNAUTHORIZED, 'error');
+        } else if (error.message.includes('500')) {
+            Utils.showToast(CONFIG.ERRORS.SERVER_ERROR, 'error');
+        } else {
+            Utils.showToast(error.message || CONFIG.ERRORS.NETWORK_ERROR, 'error');
+        }
+    }
+
     queueRequest(url, config) {
-        return new Promise((resolve) => {
+        return new Promise(resolve => {
             this.requestQueue.push({ url, config, resolve });
-            Utils.showToast('Request queued - will process when online', 'warning');
+            Utils.showToast('Request queued – will process when online', 'warning');
         });
     }
 
-    // Process queued requests when back online
     async processQueue() {
-        while (this.requestQueue.length > 0) {
+        while (this.requestQueue.length) {
             const { url, config, resolve } = this.requestQueue.shift();
             try {
                 const response = await fetch(url, config);
@@ -87,219 +84,132 @@ class APIService {
         }
     }
 
-    // GET request
+    // ── HTTP helpers ────────────────────────────────────────────────────
     get(endpoint, params = {}) {
-        const queryString = Object.keys(params).length 
-            ? '?' + new URLSearchParams(params).toString() 
-            : '';
-        return this.request(endpoint + queryString);
+        const qs = Object.keys(params).length ? '?' + new URLSearchParams(params).toString() : '';
+        return this.request(endpoint + qs);
     }
 
-    // POST request
     post(endpoint, data = {}) {
-        return this.request(endpoint, {
-            method: 'POST',
-            body: JSON.stringify(data)
-        });
+        return this.request(endpoint, { method: 'POST', body: JSON.stringify(data) });
     }
 
-    // PUT request
     put(endpoint, data = {}) {
-        return this.request(endpoint, {
-            method: 'PUT',
-            body: JSON.stringify(data)
-        });
+        return this.request(endpoint, { method: 'PUT', body: JSON.stringify(data) });
     }
 
-    // DELETE request
     delete(endpoint) {
-        return this.request(endpoint, {
-            method: 'DELETE'
-        });
+        return this.request(endpoint, { method: 'DELETE' });
     }
 
-    // File upload
-    async uploadFile(endpoint, file, additionalData = {}) {
+    async uploadFile(endpoint, file, extra = {}) {
         const formData = new FormData();
         formData.append('file', file);
-        
-        Object.keys(additionalData).forEach(key => {
-            formData.append(key, additionalData[key]);
-        });
-
+        Object.entries(extra).forEach(([k, v]) => formData.append(k, v));
         return this.request(endpoint, {
             method: 'POST',
             body: formData,
-            headers: {
-                'Accept': 'application/json'
-                // Don't set Content-Type for FormData - browser will set it with boundary
-            }
+            headers: { 'Accept': 'application/json' }
         });
     }
 
-    // Show loading indicator
     showLoading() {
-        const loadingOverlay = document.getElementById('loading-overlay');
-        if (loadingOverlay) {
-            loadingOverlay.style.display = 'flex';
-        }
+        const el = document.getElementById('loading-overlay');
+        if (el) el.style.display = 'flex';
     }
 
-    // Hide loading indicator
     hideLoading() {
-        const loadingOverlay = document.getElementById('loading-overlay');
-        if (loadingOverlay) {
-            loadingOverlay.style.display = 'none';
+        if (this._inflightCount <= 0) {
+            const el = document.getElementById('loading-overlay');
+            if (el) el.style.display = 'none';
         }
     }
 
-    // Dashboard API methods
-    async getDashboardSummary() {
-        return this.get(CONFIG.ENDPOINTS.DASHBOARD_SUMMARY);
-    }
+    // ── Dashboard ───────────────────────────────────────────────────────
+    getDashboardSummary() { return this.get(CONFIG.ENDPOINTS.DASHBOARD_SUMMARY); }
+    getSystemStatus() { return this.get(CONFIG.ENDPOINTS.SYSTEM_STATUS); }
+    getModelPerformance() { return this.get(CONFIG.ENDPOINTS.MODEL_PERFORMANCE); }
+    getWsStats() { return this.get(CONFIG.ENDPOINTS.WS_STATS); }
+    getTopRiskAccounts(limit = 10) { return this.get(CONFIG.ENDPOINTS.TOP_RISK_ACCOUNTS, { limit }); }
 
-    async getRealTimeMetrics() {
-        return this.get(CONFIG.ENDPOINTS.REAL_TIME_METRICS);
-    }
+    // ── Charts ──────────────────────────────────────────────────────────
+    getTransactionVolumeChart(days = 7) { return this.get(CONFIG.ENDPOINTS.CHART_VOLUME, { days }); }
+    getRiskDistributionChart() { return this.get(CONFIG.ENDPOINTS.CHART_RISK); }
+    getMuleDetectionTrends(days = 30) { return this.get(CONFIG.ENDPOINTS.CHART_MULE_TRENDS, { days }); }
 
-    // Transaction API methods
-    async getTransactions(params = {}) {
-        return this.get(CONFIG.ENDPOINTS.TRANSACTIONS, params);
-    }
-
-    async getAccountTransactions(accountNumber, days = 30) {
-        return this.get(`${CONFIG.ENDPOINTS.TRANSACTIONS}/account/${accountNumber}`, { days });
-    }
-
-    async analyzeTransaction(transactionId) {
-        return this.post(`${CONFIG.ENDPOINTS.TRANSACTION_ANALYZE}`, { transaction_id: transactionId });
-    }
-
-    async getSuspiciousTransactions(hours = 24, minRiskScore = 0.7) {
+    // ── Transactions ────────────────────────────────────────────────────
+    getTransactions(params = {}) { return this.get(CONFIG.ENDPOINTS.TRANSACTIONS, params); }
+    getTransactionStats(days = 30) { return this.get(CONFIG.ENDPOINTS.TRANSACTION_STATS, { days }); }
+    getSuspiciousTransactions(hours = 24, minRiskScore = 0.7) {
         return this.get(CONFIG.ENDPOINTS.SUSPICIOUS_TRANSACTIONS, { hours, min_risk_score: minRiskScore });
     }
-
-    async bulkImportTransactions(transactions) {
+    getAccountTransactions(accountNumber, days = 30) {
+        return this.get(`${CONFIG.ENDPOINTS.TRANSACTIONS}/account/${accountNumber}`, { days });
+    }
+    analyzeTransaction(transactionId) {
+        return this.post(`${CONFIG.ENDPOINTS.TRANSACTIONS}/analyze/${transactionId}`);
+    }
+    bulkImportTransactions(transactions) {
         return this.post(`${CONFIG.ENDPOINTS.TRANSACTIONS}/bulk-import`, transactions);
     }
 
-    // Analytics API methods
-    async buildTransactionNetwork(daysBack = 30) {
-        return this.post(CONFIG.ENDPOINTS.NETWORK_BUILD, { days_back: daysBack });
+    // ── Analytics / Network ─────────────────────────────────────────────
+    buildTransactionNetwork(transactions) {
+        return this.post(CONFIG.ENDPOINTS.NETWORK_BUILD, { transactions });
     }
-
-    async getNetworkStatistics() {
-        return this.get(CONFIG.ENDPOINTS.NETWORK_STATS);
+    getNetworkStatistics() { return this.get(CONFIG.ENDPOINTS.NETWORK_STATS); }
+    exportNetwork() { return this.get(CONFIG.ENDPOINTS.NETWORK_EXPORT); }
+    scanForMuleAccounts(minRisk = 0.5, limit = 50) {
+        return this.get(CONFIG.ENDPOINTS.MULE_DETECTION, { min_risk: minRisk, limit });
     }
-
-    async getNetworkVisualization(maxNodes = 50, centerAccount = null) {
-        const params = { max_nodes: maxNodes };
-        if (centerAccount) params.center_account = centerAccount;
-        return this.get(CONFIG.ENDPOINTS.NETWORK_VISUALIZATION, params);
+    analyzeAccountNetwork(accountNumber) {
+        return this.get(CONFIG.ENDPOINTS.ACCOUNT_ANALYSIS.replace('{account_number}', accountNumber));
     }
-
-    async scanForMuleNetworks(minNetworkSize = 3) {
-        return this.post(CONFIG.ENDPOINTS.MULE_DETECTION, { min_network_size: minNetworkSize });
-    }
-
-    async getMuleDetectionResults(minRiskScore = 0.5) {
-        return this.get(CONFIG.ENDPOINTS.MULE_RESULTS, { min_risk_score: minRiskScore });
-    }
-
-    async analyzeAccountNetwork(accountNumber, maxHops = 2) {
-        const endpoint = CONFIG.ENDPOINTS.ACCOUNT_ANALYSIS.replace('{account_number}', accountNumber);
-        return this.get(endpoint, { max_hops: maxHops });
-    }
-
-    async traceMoneyFlow(sourceAccounts, destinationAccounts, maxHops = 5) {
+    traceMoneyFlow(sourceAccounts, destinationAccounts, maxHops = 5) {
         return this.post(CONFIG.ENDPOINTS.MONEY_FLOW_TRACE, {
             source_accounts: sourceAccounts,
             destination_accounts: destinationAccounts,
             max_hops: maxHops
         });
     }
-
-    // Machine Learning API methods
-    async trainLSTMModel(trainingConfig) {
-        return this.post(CONFIG.ENDPOINTS.ML_TRAIN, trainingConfig);
+    getTopCentralAccounts(metric = 'betweenness', limit = 20) {
+        return this.get(CONFIG.ENDPOINTS.CENTRALITY_TOP, { metric, limit });
     }
 
-    async predictAccountMuleProbability(accountNumber, daysBack = 30) {
-        return this.post(CONFIG.ENDPOINTS.ML_PREDICT, {
-            account_number: accountNumber,
-            days_back: daysBack
-        });
+    // ── v2.0 Analytics endpoints ────────────────────────────────────────
+    detectCommunities(algorithm = 'louvain', minSize = 2) {
+        return this.get(CONFIG.ENDPOINTS.COMMUNITY_DETECTION, { algorithm, min_size: minSize });
+    }
+    detectLayering(maxDepth = 6, minAccounts = 3) {
+        return this.get(CONFIG.ENDPOINTS.LAYERING_DETECTION, { max_depth: maxDepth, min_accounts: minAccounts });
+    }
+    getTemporalSnapshots(windowHours = 24) {
+        return this.get(CONFIG.ENDPOINTS.TEMPORAL_SNAPSHOTS, { window_hours: windowHours });
     }
 
-    async batchPredictMuleAccounts(accountNumbers, daysBack = 30) {
-        return this.post(CONFIG.ENDPOINTS.ML_BATCH_PREDICT, {
-            account_numbers: accountNumbers,
-            days_back: daysBack
-        });
-    }
+    // ── Machine Learning ────────────────────────────────────────────────
+    loadModel() { return this.post(CONFIG.ENDPOINTS.ML_LOAD_MODEL); }
+    getModelStatus() { return this.get(CONFIG.ENDPOINTS.ML_MODEL_STATUS); }
+    predictTransaction(txn) { return this.post(CONFIG.ENDPOINTS.ML_PREDICT, txn); }
+    batchPredict(transactions) { return this.post(CONFIG.ENDPOINTS.ML_BATCH_PREDICT, { transactions }); }
+    getFeatureImportance() { return this.get(CONFIG.ENDPOINTS.ML_FEATURE_IMPORTANCE); }
+    uploadCSV(file) { return this.uploadFile(CONFIG.ENDPOINTS.ML_UPLOAD_CSV, file); }
+    getPredictionAnalytics() { return this.get(CONFIG.ENDPOINTS.ML_PREDICTION_ANALYTICS); }
+    getTrainingHistory() { return this.get(CONFIG.ENDPOINTS.ML_TRAINING_HISTORY); }
+    getMLHealth() { return this.get(CONFIG.ENDPOINTS.ML_HEALTH); }
+    getMLMetrics() { return this.get(CONFIG.ENDPOINTS.ML_METRICS); }
 
-    async getModelStatus() {
-        return this.get(CONFIG.ENDPOINTS.ML_MODEL_STATUS);
-    }
-
-    async analyzeBurstPatterns(accountNumber) {
-        return this.post(CONFIG.ENDPOINTS.ML_BURST_ANALYSIS, { account_number: accountNumber });
-    }
-
-    // Alert API methods
-    async getRecentAlerts(hours = 24, severity = null) {
+    // ── Alerts ──────────────────────────────────────────────────────────
+    getRecentAlerts(hours = 24, severity = null) {
         const params = { hours };
         if (severity) params.severity = severity;
         return this.get(CONFIG.ENDPOINTS.ALERTS, params);
     }
-
-    async acknowledgeAlert(alertId) {
-        const endpoint = CONFIG.ENDPOINTS.ALERT_ACKNOWLEDGE.replace('{alert_id}', alertId);
-        return this.post(endpoint);
+    acknowledgeAlert(alertId) {
+        return this.post(CONFIG.ENDPOINTS.ALERT_ACKNOWLEDGE.replace('{alert_id}', alertId));
     }
-
-    async resolveAlert(alertId, resolutionNotes) {
-        const endpoint = CONFIG.ENDPOINTS.ALERT_RESOLVE.replace('{alert_id}', alertId);
-        return this.post(endpoint, { resolution_notes: resolutionNotes });
-    }
-
-    // Export API methods
-    async exportAlerts(days = 7, format = 'csv') {
-        return this.get(CONFIG.ENDPOINTS.EXPORT_ALERTS, { days, format });
-    }
-
-    async exportNetworkData(format = 'json') {
-        return this.get(CONFIG.ENDPOINTS.EXPORT_NETWORK, { format });
-    }
-
-    // Chart data methods
-    async getTransactionVolumeChart(days = 7) {
-        return this.get(`${CONFIG.ENDPOINTS.DASHBOARD_SUMMARY}/charts/transaction-volume`, { days });
-    }
-
-    async getRiskDistributionChart() {
-        return this.get(`${CONFIG.ENDPOINTS.DASHBOARD_SUMMARY}/charts/risk-distribution`);
-    }
-
-    async getMuleDetectionTrends(days = 30) {
-        return this.get(`${CONFIG.ENDPOINTS.DASHBOARD_SUMMARY}/charts/mule-detection-trends`, { days });
-    }
-
-    async getTopRiskAccounts(limit = 10) {
-        return this.get(`${CONFIG.ENDPOINTS.DASHBOARD_SUMMARY}/top-risk-accounts`, { limit });
-    }
-
-    // Health check methods
-    async getSystemStatus() {
-        return this.get(`${CONFIG.ENDPOINTS.DASHBOARD_SUMMARY}/system-status`);
-    }
-
-    async getNetworkHealth() {
-        return this.get(`${CONFIG.ENDPOINTS.DASHBOARD_SUMMARY}/network-health`);
-    }
-
-    async getModelPerformance() {
-        return this.get(`${CONFIG.ENDPOINTS.DASHBOARD_SUMMARY}/model-performance`);
+    resolveAlert(alertId, notes = '') {
+        return this.post(CONFIG.ENDPOINTS.ALERT_RESOLVE.replace('{alert_id}', alertId), { resolution_notes: notes });
     }
 }
 

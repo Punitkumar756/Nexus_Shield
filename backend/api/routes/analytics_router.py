@@ -1,196 +1,224 @@
-from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
+"""Analytics Router v2.0 – network analysis, community detection, layering, temporal snapshots."""
+
+from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Query
 from sqlalchemy.orm import Session
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
+from pydantic import BaseModel
 
 from db.database import get_db
-from services.graph_service import GraphAnalyticsService
-from services.ml_service import MLService
 from ml.graph_analytics import TransactionNetworkAnalyzer
-from schemas.analytics_schemas import NetworkAnalysisRequest, MuleNetworkResponse
 
 router = APIRouter()
-graph_service = GraphAnalyticsService()
-ml_service = MLService()
+
+# Shared analyzer instance (stateful – holds the graph)
+_analyzer = TransactionNetworkAnalyzer()
+
+
+# ── Pydantic request models ──────────────────────────────────────────────
+
+class TransactionEdge(BaseModel):
+    from_account: str
+    to_account: str
+    amount: float
+    timestamp: str = ""
+    transaction_type: str = "TRANSFER"
+
+
+class BuildNetworkRequest(BaseModel):
+    transactions: List[TransactionEdge]
+
+
+class MoneyFlowRequest(BaseModel):
+    source_accounts: List[str]
+    destination_accounts: List[str]
+    max_hops: int = 5
+
+
+# ── Network lifecycle ────────────────────────────────────────────────────
 
 @router.post("/network/build")
-async def build_transaction_network(
-    background_tasks: BackgroundTasks,
-    days_back: int = 30,
-    db: Session = Depends(get_db)
-):
-    """Build transaction network graph from recent data"""
-    
+async def build_transaction_network(payload: BuildNetworkRequest):
+    """Build transaction network graph from a list of transaction edges."""
     try:
-        # Run network building in background
-        background_tasks.add_task(
-            graph_service.build_network_from_db,
-            db, days_back
-        )
-        
-        return {
-            "status": "initiated",
-            "message": f"Building network from last {days_back} days of data",
-            "note": "This process runs in the background"
-        }
-        
+        txn_dicts = [t.dict() for t in payload.transactions]
+        _analyzer.build_network(txn_dicts)
+        stats = _analyzer.get_network_stats()
+        return {"status": "success", "message": "Network built", "stats": stats}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Network building failed: {str(e)}")
 
+
 @router.get("/network/statistics")
 async def get_network_statistics():
-    """Get current network statistics"""
-    
+    """Get current network statistics."""
     try:
-        stats = graph_service.get_network_stats()
-        return stats
+        return _analyzer.get_network_stats()
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to get network stats: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
 
-@router.get("/network/visualization")
-async def get_network_visualization(
-    max_nodes: int = 50,
-    center_account: str = None
-):
-    """Get network visualization HTML"""
-    
+
+@router.get("/network/export")
+async def export_network():
+    """Export graph as nodes + edges JSON for frontend rendering."""
     try:
-        if center_account:
-            html_content = graph_service.generate_subnetwork_visualization(center_account, max_nodes)
-        else:
-            html_content = graph_service.generate_full_network_visualization(max_nodes)
-        
-        return {"visualization_html": html_content}
+        return _analyzer.export_graph_data()
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Visualization generation failed: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
 
-@router.post("/mule-detection/scan")
-async def scan_for_mule_networks(
-    background_tasks: BackgroundTasks,
-    min_network_size: int = 3,
-    db: Session = Depends(get_db)
+
+# ── Mule / risk detection ────────────────────────────────────────────────
+
+@router.get("/mule-detection/scan")
+async def scan_for_mule_accounts(
+    min_risk: float = Query(0.5, ge=0.0, le=1.0, description="Minimum composite risk score"),
+    limit: int = Query(50, ge=1, le=500),
 ):
-    """Scan for potential mule networks"""
-    
+    """Identify accounts with highest mule-risk composite scores."""
     try:
-        # Run mule detection in background
-        background_tasks.add_task(
-            graph_service.detect_and_store_mule_networks,
-            db, min_network_size
-        )
-        
+        all_scores = _analyzer.identify_mule_accounts()
+        flagged = [s for s in all_scores if s.get("composite_risk", 0) >= min_risk]
+        flagged.sort(key=lambda x: x["composite_risk"], reverse=True)
         return {
-            "status": "initiated",
-            "message": "Mule network detection started",
-            "min_network_size": min_network_size
+            "status": "success",
+            "total_scanned": len(all_scores),
+            "flagged": len(flagged),
+            "results": flagged[:limit],
         }
-        
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Mule detection failed: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
 
-@router.get("/mule-detection/results")
-async def get_mule_detection_results(
-    min_risk_score: float = 0.5,
-    db: Session = Depends(get_db)
-):
-    """Get mule detection results"""
-    
-    try:
-        results = await graph_service.get_mule_detection_results(db, min_risk_score)
-        return results
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to get mule detection results: {str(e)}")
 
 @router.get("/account/{account_number}/analysis")
-async def analyze_account_network(
-    account_number: str,
-    max_hops: int = 2,
-    db: Session = Depends(get_db)
-):
-    """Analyze network around a specific account"""
-    
+async def analyze_account_network(account_number: str, max_hops: int = 2):
+    """Analyse the ego network around a specific account."""
     try:
-        analysis = await graph_service.analyze_account_network(db, account_number, max_hops)
-        return analysis
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Account network analysis failed: {str(e)}")
-
-@router.post("/money-flow/trace")
-async def trace_money_flow(
-    source_accounts: List[str],
-    destination_accounts: List[str],
-    max_hops: int = 5,
-    db: Session = Depends(get_db)
-):
-    """Trace money flow paths between accounts"""
-    
-    try:
-        paths = await graph_service.trace_money_flow_paths(
-            db, source_accounts, destination_accounts, max_hops
+        if account_number not in _analyzer.graph:
+            raise HTTPException(status_code=404, detail="Account not found in graph")
+        risk = _analyzer.identify_mule_accounts()
+        account_risk = next((r for r in risk if r["account"] == account_number), None)
+        neighbors = list(_analyzer.graph.predecessors(account_number)) + list(
+            _analyzer.graph.successors(account_number)
         )
         return {
-            "source_accounts": source_accounts,
-            "destination_accounts": destination_accounts,
-            "max_hops": max_hops,
-            "paths_found": len(paths),
-            "paths": paths
+            "account": account_number,
+            "risk_profile": account_risk,
+            "neighbor_count": len(set(neighbors)),
+            "neighbors": list(set(neighbors))[:100],
         }
+    except HTTPException:
+        raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Money flow tracing failed: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ── Centrality ────────────────────────────────────────────────────────────
 
 @router.get("/centrality/top-accounts")
 async def get_top_central_accounts(
-    metric: str = "betweenness",  # betweenness, closeness, eigenvector, pagerank
-    limit: int = 20
+    metric: str = Query("betweenness", regex="^(betweenness|pagerank|katz|in_degree|out_degree)$"),
+    limit: int = Query(20, ge=1, le=200),
 ):
-    """Get top accounts by centrality measures"""
-    
+    """Get top accounts ranked by a centrality metric."""
     try:
-        if metric not in ["betweenness", "closeness", "eigenvector", "pagerank"]:
-            raise HTTPException(status_code=400, detail="Invalid centrality metric")
-        
-        top_accounts = graph_service.get_top_central_accounts(metric, limit)
-        return {
-            "metric": metric,
-            "limit": limit,
-            "accounts": top_accounts
-        }
+        top = _analyzer.get_top_accounts(metric=metric, limit=limit)
+        return {"metric": metric, "limit": limit, "accounts": top}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Centrality analysis failed: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
 
-@router.post("/anomaly-detection/run")
-async def run_network_anomaly_detection(
-    background_tasks: BackgroundTasks,
-    db: Session = Depends(get_db)
+
+# ── Community detection ───────────────────────────────────────────────────
+
+@router.get("/community-detection")
+async def detect_communities(
+    algorithm: str = Query("louvain", regex="^(louvain|label_propagation)$"),
+    min_size: int = Query(2, ge=1),
 ):
-    """Run network-based anomaly detection"""
-    
+    """Run community detection on the transaction graph."""
     try:
-        background_tasks.add_task(
-            graph_service.run_network_anomaly_detection,
-            db
-        )
-        
-        return {
-            "status": "initiated",
-            "message": "Network anomaly detection started"
+        communities = _analyzer.detect_communities(algorithm=algorithm)
+        # Filter by min size
+        filtered = {
+            cid: members for cid, members in communities.items() if len(members) >= min_size
         }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Anomaly detection failed: {str(e)}")
-
-@router.get("/cluster-analysis")
-async def perform_cluster_analysis(
-    algorithm: str = "louvain",  # louvain, leiden, spectral
-    min_cluster_size: int = 3
-):
-    """Perform community/cluster analysis on the transaction network"""
-    
-    try:
-        clusters = await graph_service.perform_cluster_analysis(algorithm, min_cluster_size)
         return {
             "algorithm": algorithm,
-            "min_cluster_size": min_cluster_size,
-            "clusters_found": len(clusters),
-            "clusters": clusters
+            "total_communities": len(communities),
+            "filtered_communities": len(filtered),
+            "communities": {
+                str(cid): {"size": len(m), "members": m} for cid, m in filtered.items()
+            },
         }
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Cluster analysis failed: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ── Layering detection ────────────────────────────────────────────────────
+
+@router.get("/layering-detection")
+async def detect_layering(
+    max_depth: int = Query(6, ge=2, le=20),
+    min_accounts: int = Query(3, ge=2),
+):
+    """Detect layering patterns – long transaction chains used to obscure fund origins."""
+    try:
+        patterns = _analyzer.detect_layering_patterns(max_depth=max_depth)
+        filtered = [p for p in patterns if len(p.get("chain", [])) >= min_accounts]
+        return {
+            "status": "success",
+            "total_patterns": len(patterns),
+            "filtered": len(filtered),
+            "patterns": filtered,
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ── Temporal snapshots ────────────────────────────────────────────────────
+
+@router.get("/temporal-snapshots")
+async def get_temporal_snapshots(
+    window_hours: int = Query(24, ge=1, le=720),
+):
+    """Build temporal graph snapshots to observe network evolution over time."""
+    try:
+        snapshots = _analyzer.build_temporal_snapshots(window_hours=window_hours)
+        summaries = []
+        for snap in snapshots:
+            summaries.append({
+                "start": snap["start"],
+                "end": snap["end"],
+                "nodes": snap["graph"].number_of_nodes(),
+                "edges": snap["graph"].number_of_edges(),
+            })
+        return {"window_hours": window_hours, "snapshots": summaries}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ── Money-flow tracing ───────────────────────────────────────────────────
+
+@router.post("/money-flow/trace")
+async def trace_money_flow(payload: MoneyFlowRequest):
+    """Trace shortest paths between source and destination accounts."""
+    import networkx as nx
+
+    try:
+        paths_found: list = []
+        for src in payload.source_accounts:
+            for dst in payload.destination_accounts:
+                try:
+                    for path in nx.all_simple_paths(
+                        _analyzer.graph, src, dst, cutoff=payload.max_hops
+                    ):
+                        paths_found.append({"from": src, "to": dst, "path": path, "hops": len(path) - 1})
+                except (nx.NetworkXError, nx.NodeNotFound):
+                    continue
+        return {
+            "source_accounts": payload.source_accounts,
+            "destination_accounts": payload.destination_accounts,
+            "max_hops": payload.max_hops,
+            "paths_found": len(paths_found),
+            "paths": paths_found[:200],
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
