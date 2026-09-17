@@ -6,6 +6,10 @@ A sophisticated fraud detection system that combines **Graph Analytics** with **
 
 **Nexus-Shield** is an AI-powered financial fraud detection platform designed to identify **mule accounts** - accounts used in money laundering operations. The system employs a hybrid approach combining temporal pattern analysis with network topology examination to achieve superior detection accuracy.
 
+
+## Project Diagram
+<img width="5789" height="5527" alt="diagram" src="https://github.com/user-attachments/assets/92573d99-0397-4812-a8d3-43304c095da0" />
+
 ### Key Capabilities
 
 - 🧠 **Bi-directional LSTM**: Analyzes temporal transaction patterns to detect dormancy-to-burst behaviors characteristic of mule accounts
